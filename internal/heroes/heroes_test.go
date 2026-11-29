@@ -57,22 +57,28 @@ func TestGuess(t *testing.T) {
 }
 
 // The Skins tree's subcategories are heroes. Model Replacement says a mod is a
-// skin without saying whose, and the generic sections are not heroes.
+// skin without saying whose, the generic sections are not heroes, and a section
+// naming a kind of skin is not one either. A hero the roster has not learned is
+// still a hero when the caller says the catalogue lists it.
 func TestFromSkinCategory(t *testing.T) {
+	listed := func(name string) bool { return name == "New Hero" }
 	for _, tt := range []struct {
 		category, subcategory string
+		known                 func(string) bool
 		want                  string
 	}{
-		{"Skins", "Yamato", "Yamato"},
-		{"Skins", "Mo & Krill", "Mo & Krill"},
-		{"Skins", "New Hero", "New Hero"},
-		{"Skins", "Other", ""},
-		{"Skins", "Skins", ""},
-		{"Skins", "", ""},
-		{"Model Replacement", "Weapons", ""},
-		{"HUD", "Yamato", ""},
+		{"Skins", "Yamato", nil, "Yamato"},
+		{"Skins", "Mo & Krill", nil, "Mo & Krill"},
+		{"Skins", "New Hero", listed, "New Hero"},
+		{"Skins", "New Hero", nil, ""},
+		{"Skins", "Faithful/Vanilla+", nil, ""},
+		{"Skins", "Other", nil, ""},
+		{"Skins", "Skins", nil, ""},
+		{"Skins", "", nil, ""},
+		{"Model Replacement", "Weapons", nil, ""},
+		{"HUD", "Yamato", nil, ""},
 	} {
-		if got := FromSkinCategory(tt.category, tt.subcategory); got != tt.want {
+		if got := FromSkinCategory(tt.category, tt.subcategory, tt.known); got != tt.want {
 			t.Errorf("FromSkinCategory(%q, %q) = %q, want %q",
 				tt.category, tt.subcategory, got, tt.want)
 		}
@@ -95,10 +101,27 @@ func TestResolve(t *testing.T) {
 		{"Some New Hero", "Skins", "Yamato", "anything", "Some New Hero"},
 		{Generic, "Skins", "Yamato", "Bikini Vindicta", ""},
 	} {
-		got := Resolve(tt.override, tt.category, tt.subcategory, tt.title)
+		got := Resolve(tt.override, tt.category, tt.subcategory, tt.title, nil)
 		if got != tt.want {
 			t.Errorf("Resolve(%q, %q, %q, %q) = %q, want %q",
 				tt.override, tt.category, tt.subcategory, tt.title, got, tt.want)
+		}
+	}
+}
+
+// A skin the catalogue filed under a kind of skin -- Skins > Violet >
+// Faithful/Vanilla+ -- carries only that last name, so its hero is the one its
+// title names rather than the section.
+func TestResolveReadsTheHeroPastASkinStyleSection(t *testing.T) {
+	for _, tt := range []struct{ title, want string }{
+		{"Violet Magical Girl (New outfit, effects, SFX)", "Violet"},
+		{"Viscount Drifter", "Drifter"},
+		{"Some skin", ""},
+	} {
+		got := Resolve("", "Skins", "Faithful/Vanilla+", tt.title, nil)
+		if got != tt.want {
+			t.Errorf("Resolve(Skins, Faithful/Vanilla+, %q) = %q, want %q",
+				tt.title, got, tt.want)
 		}
 	}
 }

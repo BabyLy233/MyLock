@@ -54,6 +54,36 @@ func TestSkinsPageGroupsInstalledSkinsByHero(t *testing.T) {
 	}
 }
 
+// The catalogue once filed skins under a kind of skin -- Skins > Violet >
+// Faithful/Vanilla+ -- and a submission carries only that last name. Violet
+// and Drifter skins from it are grouped by the heroes their titles name, not
+// into one row named after the section.
+func TestSkinsPageReadsTheHeroPastASkinStyleSection(t *testing.T) {
+	a := newApp()
+	install, profile := fakeGame(t)
+	addMod(t, profile, "1", "violet.vpk")
+	addMod(t, profile, "2", "drifter.vpk")
+	a.library = map[string]config.ModInfo{
+		"1": {Name: "Violet Magical Girl (New outfit, effects, SFX)", Category: "Skins", Subcategory: "Faithful/Vanilla+"},
+		"2": {Name: "Viscount Drifter", Category: "Skins", Subcategory: "Faithful/Vanilla+"},
+	}
+	withHeroes(a, "Drifter", "Violet")
+	a.router.Push("/skins")
+	tt := show(t, a, install, profile)
+
+	if tt.HasText("Faithful/Vanilla+") {
+		t.Errorf("the kind of skin a mod is filed under is drawn as a hero: %q", tt.Texts())
+	}
+	for id, want := range map[string]string{"1": "Violet", "2": "Drifter"} {
+		if got := a.heroFor(id, a.modInfo(id)); got != want {
+			t.Errorf("mod %s belongs to %q, want %q", id, got, want)
+		}
+	}
+	if !tt.HasText("1 个皮肤") {
+		t.Errorf("the page does not count the skins of a hero: %q", tt.Texts())
+	}
+}
+
 // A hero with skins is listed before one without, and its row says what it is
 // wearing.
 func TestSkinsPagePutsHeroesWithSkinsFirst(t *testing.T) {
@@ -330,7 +360,7 @@ func TestAssigningTheGenericHero(t *testing.T) {
 	if got := a.modInfo("554012").HeroOverride; got != heroes.Generic {
 		t.Fatalf("the app remembers override %q, want %q", got, heroes.Generic)
 	}
-	if got := heroFor("554012", a.modInfo("554012")); got != "" {
+	if got := a.heroFor("554012", a.modInfo("554012")); got != "" {
 		t.Errorf("heroFor = %q, want the generic group", got)
 	}
 
@@ -483,7 +513,8 @@ func TestInstallingDoesNotAskWhenTheSettingSaysSo(t *testing.T) {
 }
 
 // A hero is read from a skin's categories before it is installed, and a mod
-// that is not a skin is left alone.
+// that is not a skin is left alone. A skin filed under a kind of skin falls
+// back to the hero its title names.
 func TestStoreHero(t *testing.T) {
 	for _, tt := range []struct {
 		mod  gb.Submission
@@ -492,10 +523,11 @@ func TestStoreHero(t *testing.T) {
 		{gb.Submission{Category: "Skins", Subcategory: "Yamato"}, "Yamato"},
 		{gb.Submission{Category: "Skins", Subcategory: "Other", Name: "Bikini Vindicta"}, "Vindicta"},
 		{gb.Submission{Category: "Skins", Subcategory: "Other", Name: "Unknown thing"}, ""},
+		{gb.Submission{Category: "Skins", Subcategory: "Faithful/Vanilla+", Name: "Viscount Drifter"}, "Drifter"},
 		{gb.Submission{Category: "Model Replacement", Subcategory: "Weapons", Name: "Haze gun"}, "Haze"},
 		{gb.Submission{Category: "Audio", Subcategory: "Voice", Name: "Yamato voice"}, ""},
 	} {
-		if got := storeHero(tt.mod); got != tt.want {
+		if got := storeHero(tt.mod, nil); got != tt.want {
 			t.Errorf("storeHero(%q / %q, %q) = %q, want %q",
 				tt.mod.Category, tt.mod.Subcategory, tt.mod.Name, got, tt.want)
 		}

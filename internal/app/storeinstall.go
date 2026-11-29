@@ -411,7 +411,7 @@ func (s *store) install(mod gb.Submission, files []gb.File) {
 	// A hero can wear one skin. If this mod is one and the hero is already
 	// wearing another, the user answers first; the question is a setting, and
 	// allowing several at once is another.
-	hero := storeHero(mod)
+	hero := storeHero(mod, a.listedHero)
 	if hero != "" {
 		a.mu.Lock()
 		allow, skip := a.allowMultipleSkins, a.skipSkinConflictWarning
@@ -445,11 +445,12 @@ type skinConflict struct {
 // storeHero is the hero a catalogue submission is for, empty when it is not a
 // skin or the catalogue does not say whose. It is the same decision the skins
 // page makes from the library, taken from the submission before it is one.
-func storeHero(mod gb.Submission) string {
+// known is heroes.Resolve's: what the catalogue is known to list as heroes.
+func storeHero(mod gb.Submission, known func(string) bool) string {
 	if !heroes.IsSkinCategory(mod.Category) {
 		return ""
 	}
-	return heroes.Resolve("", mod.Category, mod.Subcategory, mod.Name)
+	return heroes.Resolve("", mod.Category, mod.Subcategory, mod.Name, known)
 }
 
 // wearersOf names the enabled skins a hero has, other than keep. It reads the
@@ -467,7 +468,7 @@ func (s *store) wearersOf(hero, keep string) []string {
 			continue
 		}
 		info := infos[mod.ID]
-		if !isSkinMod(mod.ID, info) || heroFor(mod.ID, info) != hero {
+		if !isSkinMod(mod.ID, info) || a.heroFor(mod.ID, info) != hero {
 			continue
 		}
 		name := info.Name
@@ -568,7 +569,7 @@ func (s *store) disableWearers(profile addons.Profile, keep, hero string) error 
 			continue
 		}
 		info := infos[mod.ID]
-		if !isSkinMod(mod.ID, info) || heroFor(mod.ID, info) != hero {
+		if !isSkinMod(mod.ID, info) || s.app.heroFor(mod.ID, info) != hero {
 			continue
 		}
 		if err := profile.SetEnabled(mod.ID, false); err != nil {

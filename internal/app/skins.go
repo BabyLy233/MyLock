@@ -86,7 +86,7 @@ func (s *skinsPage) view(c *ui.Context) {
 	infos := a.modInfos()
 	catalog := a.heroNamesState()
 	arts := a.heroArtsState()
-	rows := heroRowsFor(catalog.names, skinEntries(mods.list, infos), a.allowMultipleSkinsNow())
+	rows := heroRowsFor(catalog.names, s.skinEntries(mods.list, infos), a.allowMultipleSkinsNow())
 	rows = filterHeroRows(rows, s.query)
 
 	ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
@@ -330,7 +330,7 @@ func (s *skinsPage) browse(hero string) {
 // skinEntries turns the profile's mods into the skins the page groups. A mod
 // the library says is not a skin stays on the mods page: the skins page is for
 // skins, and an extra (a voice pack, a HUD part) is not one.
-func skinEntries(mods []addons.Mod, infos map[string]config.ModInfo) []skinEntry {
+func (s *skinsPage) skinEntries(mods []addons.Mod, infos map[string]config.ModInfo) []skinEntry {
 	entries := make([]skinEntry, 0, len(mods))
 	for _, mod := range mods {
 		info := infos[mod.ID]
@@ -344,7 +344,7 @@ func skinEntries(mods []addons.Mod, infos map[string]config.ModInfo) []skinEntry
 		entries = append(entries, skinEntry{
 			mod:  mod,
 			info: info,
-			hero: heroFor(mod.ID, info),
+			hero: s.app.heroFor(mod.ID, info),
 			name: name,
 		})
 	}
@@ -369,12 +369,24 @@ func isSkinMod(id string, info config.ModInfo) bool {
 
 // heroFor is the hero a mod belongs to, from what the library knows and what
 // the user decided.
-func heroFor(id string, info config.ModInfo) string {
+func (a *app) heroFor(id string, info config.ModInfo) string {
 	title := info.Name
 	if title == "" {
 		title = id
 	}
-	return heroes.Resolve(info.HeroOverride, info.Category, info.Subcategory, title)
+	return heroes.Resolve(info.HeroOverride, info.Category, info.Subcategory, title, a.listedHero)
+}
+
+// listedHero reports whether name is one of the heroes the catalogue lists. The
+// built-in roster stands in until the Skins tree has been read, so a hero that
+// is newer than this build is recognized once the listing lands.
+func (a *app) listedHero(name string) bool {
+	if heroes.IsHero(name) {
+		return true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Contains(a.heroNames, name)
 }
 
 // heroRowsFor groups the skins by hero. The catalogue's order is kept, heroes
@@ -827,7 +839,7 @@ func (a *app) wearSkin(hero, id string, on bool) {
 				if !mod.Enabled || mod.ID == id {
 					continue
 				}
-				if heroFor(mod.ID, infos[mod.ID]) != hero {
+				if a.heroFor(mod.ID, infos[mod.ID]) != hero {
 					continue
 				}
 				if err := profile.SetEnabled(mod.ID, false); err != nil {

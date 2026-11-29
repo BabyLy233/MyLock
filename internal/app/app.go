@@ -789,7 +789,7 @@ func (a *app) modRow(c *ui.Context, r ui.ListRow, mod addons.Mod, info config.Mo
 			// site's address are keyed by, and what an unnamed mod is.
 			ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
 				MaxLines(1).Ellipsis("…")
-			ui.Text(c, "角色："+heroLabel(heroFor(mod.ID, info))).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).TextColor(t.TextMuted)
 			ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted)
 			if hasHealth {
 				line, tone := healthLine(health)
@@ -903,7 +903,7 @@ func (a *app) modCard(c *ui.Context, mod addons.Mod, info config.ModInfo,
 		ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
 		ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
 			MaxLines(1).Ellipsis("…")
-		ui.Text(c, "角色："+heroLabel(heroFor(mod.ID, info))).FontSize(12).
+		ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).
 			TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
 		ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted).
 			MaxLines(1).Ellipsis("…")

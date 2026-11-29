@@ -8,8 +8,8 @@
 //
 // The names, aliases and word patterns are the Tauri app's (HERO_DEFINITIONS),
 // carried over so that the two agree about a mod. A hero added to the game
-// after them still resolves from its skin category, which is what the API
-// carries and what the store filters by.
+// after them still resolves from its skin category once the catalogue's tree is
+// read, which is what the API carries and what the store filters by.
 package heroes
 
 import (
@@ -173,23 +173,32 @@ func Guess(title string) string {
 
 // FromSkinCategory returns the hero a skin's categories name. Only the Skins
 // tree lists heroes; a subcategory that names a kind of skin rather than a hero
-// is not one. A name the hardcoded roster does not know is returned as it is:
-// the catalogue is what says which heroes exist.
-func FromSkinCategory(category, subcategory string) string {
+// is not one.
+//
+// The catalogue once filed skins two levels down -- Skins > Violet >
+// Faithful/Vanilla+ -- and a submission carries the name of the section it sits
+// in without the hero above it. Such a section is not taken as a hero, and the
+// mod falls back to its title. known, which may be nil, reports whether a name
+// is a hero the caller knows the catalogue lists, so that a hero newer than
+// this build still resolves from its section.
+func FromSkinCategory(category, subcategory string, known func(string) bool) string {
 	if category != SkinsCategory || subcategory == "" || genericCategories[subcategory] {
 		return ""
 	}
 	if hero, ok := Normalize(subcategory); ok {
 		return hero
 	}
-	return subcategory
+	if known != nil && known(subcategory) {
+		return subcategory
+	}
+	return ""
 }
 
 // Resolve is the hero a mod belongs to: the user's override, then the skin
 // category it is filed under, then its title. An override of Generic puts it in
 // 「通用/其他」, which is the empty result, and an override the roster does not
-// know is kept as it was written.
-func Resolve(override, category, subcategory, title string) string {
+// know is kept as it was written. known is FromSkinCategory's.
+func Resolve(override, category, subcategory, title string, known func(string) bool) string {
 	if override != "" {
 		if override == Generic {
 			return ""
@@ -199,7 +208,7 @@ func Resolve(override, category, subcategory, title string) string {
 		}
 		return override
 	}
-	if hero := FromSkinCategory(category, subcategory); hero != "" {
+	if hero := FromSkinCategory(category, subcategory, known); hero != "" {
 		return hero
 	}
 	return Guess(title)
