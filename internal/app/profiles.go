@@ -35,6 +35,24 @@ func profileFor(install *game.Install, folder string) addons.Profile {
 	return addons.OpenNamed(install.AddonsDir(), folder)
 }
 
+// openModsDir shows the profile's mod directory in the file manager. That is
+// where the manifest and the files of the disabled mods are; the enabled ones
+// are in the shard directories beside it.
+func (a *app) openModsDir() {
+	a.mu.Lock()
+	install, folder := a.install, a.profileFolder
+	a.mu.Unlock()
+	if install == nil {
+		return
+	}
+	if err := a.openDir(profileFor(install, folder).Dir); err != nil {
+		a.mu.Lock()
+		a.blocked = "打不开模组目录：" + err.Error()
+		a.mu.Unlock()
+		a.invalidate()
+	}
+}
+
 // profileDisplayName is what the window calls the profile in folder.
 func profileDisplayName(folder string, profiles []config.Profile) string {
 	if folder == "" {

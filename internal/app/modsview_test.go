@@ -14,6 +14,47 @@ import (
 	"github.com/BabyLy233/mylock/internal/config"
 )
 
+// 打开目录 hands the current profile's directory to the file manager: the
+// default profile is the addons directory, and a named one is a folder in it.
+func TestOpeningTheModsDirectory(t *testing.T) {
+	for _, tt := range []struct {
+		name, folder string
+	}{
+		{"default profile", ""},
+		{"named profile", "profile_20260101_abc"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newApp()
+			install, profile := fakeGame(t)
+			if tt.folder == "" {
+				// With a mod the button sits beside the directory the page
+				// names; without one it is next to the empty state.
+				addMod(t, profile, "snd-42", "voice.vpk")
+			}
+			var opened string
+			a.openDir = func(dir string) error {
+				opened = dir
+				return nil
+			}
+			tester := show(t, a, install, profile)
+			a.profileFolder = tt.folder
+
+			if err := tester.Click("打开目录"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+
+			want := install.AddonsDir()
+			if tt.folder != "" {
+				want = filepath.Join(want, tt.folder)
+			}
+			if opened != want {
+				t.Errorf("the button opened %q, want %q", opened, want)
+			}
+		})
+	}
+}
+
 // The mods page can show the installed mods as a grid of cards, and remembers
 // which layout was chosen for the next run.
 func TestModsPageShowsTheModsAsAGrid(t *testing.T) {

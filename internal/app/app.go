@@ -235,6 +235,9 @@ type app struct {
 	// running is how the app asks whether Deadlock is running. It is a field
 	// so that a test can answer instead of the process list.
 	running func() bool
+	// openDir shows a directory in the file manager. It is a field so that a
+	// test can see which one was asked for instead of a file manager opening.
+	openDir func(dir string) error
 	// gameRunning is whether the last look at the process list found the game,
 	// which is what the window is drawn from.
 	gameRunning bool
@@ -464,6 +467,7 @@ func newApp() *app {
 		downloads:  download.New(),
 		thumbnails: newImages(),
 		running:    game.Running,
+		openDir:    mygo.Shell.OpenPath,
 	}
 	a.store = newStore(a)
 	a.skins = newSkinsPage(a)
@@ -652,11 +656,21 @@ func (a *app) modsPage(c *ui.Context) {
 			ui.Text(c, mods.err).TextColor(t.Danger)
 			return
 		case len(mods.list) == 0:
-			ui.Text(c, "这个目录里还没有模组。").TextColor(t.TextMuted)
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "这个目录里还没有模组。").TextColor(t.TextMuted)
+				a.openModsDirButton(c)
+			})
 			return
 		}
 
-		ui.Text(c, s.install.AddonsDir()).FontSize(12).Selectable().TextColor(t.TextMuted)
+		// The directory itself, with the way to see it on disk: the manifest and
+		// the disabled mods' files are in it, which is what a user looking at
+		// either wants to open.
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, profileFor(s.install, profiles.folder).Dir).
+				FontSize(12).Selectable().TextColor(t.TextMuted)
+			a.openModsDirButton(c)
+		})
 		// The game holds the files it loaded, so moving them under it is how a
 		// mod ends up half read. Nothing here is offered until it is closed.
 		if s.gameRunning {
@@ -711,6 +725,16 @@ func (a *app) modsPage(c *ui.Context) {
 					mods.reading || s.gameRunning || work.busy)
 			})
 	})
+}
+
+// openModsDirButton is the way from the page to the directory it is about, in
+// the file manager. It is drawn beside the directory the page names, and in
+// the empty state, where seeing the directory is the one thing left to do.
+func (a *app) openModsDirButton(c *ui.Context) {
+	ui.Button(c, "打开目录").
+		Label("打开模组目录").
+		Tooltip("在文件管理器中打开当前配置档的模组目录。").
+		OnClick(a.openModsDir)
 }
 
 // modWork is what one installed mod's card says about the work around it: the
