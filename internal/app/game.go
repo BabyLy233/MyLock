@@ -62,6 +62,10 @@ func (a *app) observeGame(running bool) {
 	// again rather than trusting a verdict from before it ran.
 	if wasRunning && !running {
 		a.healthEpoch++
+		// The launch notice is about the session it started. Once that session
+		// has been seen and has closed, the page saying the game was handed to
+		// Steam would be about a launch that is over.
+		a.launched = ""
 	}
 	a.mu.Unlock()
 

@@ -61,6 +61,29 @@ func TestLaunchingIsRefusedWhileTheGameRuns(t *testing.T) {
 	}
 }
 
+// The launch notice belongs to the session it started. Once the game has run
+// and closed, the page stops saying it was handed to Steam.
+func TestTheLaunchNoticeGoesAwayWhenTheGameCloses(t *testing.T) {
+	a := newApp()
+	install, profile := fakeGame(t)
+	a.launched = "游戏已交给 Steam 启动。"
+	tt := show(t, a, install, profile)
+	if !tt.HasText("游戏已交给 Steam 启动。") {
+		t.Fatalf("the notice is not up to begin with: %q", tt.Texts())
+	}
+
+	a.observeGame(true)
+	a.observeGame(false)
+	tt.Frame()
+
+	if tt.HasText("游戏已交给 Steam 启动") {
+		t.Errorf("the page still says the game was handed to Steam after it closed: %q", tt.Texts())
+	}
+	if got := a.state().launched; got != "" {
+		t.Errorf("the app still holds the launch notice %q", got)
+	}
+}
+
 // A launch without mods is followed until its game has come and gone, and then
 // the mods are put back, so the next launch from Steam loads them again.
 func TestAVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
