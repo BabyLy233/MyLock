@@ -107,11 +107,15 @@ func (s *skinsPage) view(c *ui.Context) {
 				})
 			})
 		}
+		// A switch in flight must not take the page down with it: the list stays
+		// up, with its actions held back until the disk has been read again.
+		// Only the very first read, when there is nothing to show yet, replaces
+		// the page.
 		switch {
 		case a.state().install == nil:
 			ui.Text(c, "还没有找到游戏目录，先到设置里指定。").TextColor(t.TextMuted)
 			return
-		case mods.reading:
+		case mods.reading && len(mods.list) == 0:
 			ui.Text(c, "正在读取…").TextColor(t.TextMuted)
 			return
 		case mods.err != "":

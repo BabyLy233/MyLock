@@ -203,6 +203,34 @@ func TestSkinsPageMarksASecondSkinAsAConflict(t *testing.T) {
 	}
 }
 
+// A switch in flight keeps the page: the hero list and its skins stay up while
+// the files move, rather than the page shrinking to a line of 正在读取.
+func TestSkinsPageStaysUpWhileASwitchRuns(t *testing.T) {
+	a := newApp()
+	install, profile := fakeGame(t)
+	addMod(t, profile, "1", "yamato.vpk")
+	a.library = map[string]config.ModInfo{
+		"1": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato"},
+	}
+	withHeroes(a, "Yamato", "Abrams")
+	a.router.Push("/skins")
+	tt := show(t, a, install, profile)
+
+	a.mu.Lock()
+	a.reading = true
+	a.mu.Unlock()
+	tt.Frame()
+
+	if tt.HasText("正在读取…") {
+		t.Errorf("a switch in flight blanked the page: %q", tt.Texts())
+	}
+	for _, want := range []string{"Yamato", "Abrams", "Yamato Cyber", "1 个皮肤"} {
+		if !tt.HasText(want) {
+			t.Errorf("the page lost %q while a switch ran: %q", want, tt.Texts())
+		}
+	}
+}
+
 // enabled reports whether a mod is on in what the app last read.
 func enabled(a *app, id string) bool {
 	for _, mod := range a.installed().list {
