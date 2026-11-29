@@ -14,6 +14,9 @@ Tauri + React 写的原版在：
 根目录只有入口 `main.go`，界面与应用编排在 `internal/app`，领域代码在
 `internal/` 下的其它包。分层、线程模型和兼容性约束见 `ARCHITECTURE.md`。
 
+构建命令在 `Makefile` 和 `.mise.toml` 里各有一份，改参数或平台列表时两边一起改：
+Windows 上没有 make，用 `mise run <任务>`。
+
 ## 更新记录
 
 `CHANGELOG.md` 是应用自更新说明的唯一来源：`.github/workflows/release.yml`
@@ -37,7 +40,7 @@ Tauri + React 写的原版在：
 `.github/workflows/release.yml` 编译各平台、上传签名更新包，并把草稿 Release
 发布出去。步骤：
 
-1. 确认工作区干净，`make check` 通过。
+1. 确认工作区干净，`make check` 通过（Windows 上用 `mise run check`）。
 2. 按上面的规则改 `CHANGELOG.md`：`Unreleased` 改成 `## <version>`，顶部补一个
    新的空 `Unreleased`。
 3. 把 `mygo.json` 的 `version` 改成同一个 `<version>`，README「项目状态」里的

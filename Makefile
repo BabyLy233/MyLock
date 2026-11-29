@@ -6,6 +6,9 @@
 #   make check          提交前跑一遍 vet 和测试
 #   make help           列出所有目标
 #
+# Windows 上没有 make，用等价的 mise 任务：mise run build / all / check，
+# 列表在 .mise.toml。改这里的参数或平台时，两边一起改。
+#
 # 跨平台编译不需要 cgo，也不需要在目标系统上操作，任何机器都能编出全部平台。
 # 只有 macOS 的签名和 .dmg 需要 macOS 本身，在别的系统上 mygo 会跳过它们。
 

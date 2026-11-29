@@ -103,10 +103,16 @@ func FindArchives(archives []Archive) ([]File, error) {
 		}
 	}
 
-	// Names are claimed in a fixed order, by archive and then by path, so that
-	// the same set of files comes out with the same names whatever order the
-	// walks found them in. The order is also the order they are enabled in,
-	// which is what decides which of them the game loads first.
+	return nameFiles(founds), nil
+}
+
+// nameFiles gives every found VPK the name it installs under.
+//
+// Names are claimed in a fixed order, by archive and then by path, so that the
+// same set of files comes out with the same names whatever order the walks
+// found them in. The order is also the order they are enabled in, which is what
+// decides which of them the game loads first.
+func nameFiles(founds []found) []File {
 	slices.SortStableFunc(founds, func(a, b found) int {
 		if c := cmp.Compare(a.archive, b.archive); c != 0 {
 			return c
@@ -135,7 +141,7 @@ func FindArchives(archives []Archive) ([]File, error) {
 			Size: f.size,
 		}
 	}
-	return files, nil
+	return files
 }
 
 // variantName works the archive's name and the folders a file was in into the

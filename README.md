@@ -125,7 +125,7 @@ curl -fsSL https://github.com/BabyLy233/MyLock/releases/latest/download/install.
 
 ## 构建
 
-需要 Go 1.27 或更新版本。Mygo 的版本固定在 `go.mod` 里，用 `go tool mygo` 调用，不必另外安装。
+需要 Go 1.27 或更新版本。Mygo 的版本固定在 `go.mod` 里，用 `go tool mygo` 调用，不必另外安装。Go 的版本也写在 `.mise.toml` 里，用 [mise](https://mise.jdx.dev) 的话执行一次 `mise install` 即可。
 
 ```bash
 git clone https://github.com/BabyLy233/mylock.git
@@ -136,6 +136,18 @@ make         # 编译所有平台的安装包
 make run     # 直接运行，不打包
 make check   # go vet + mygo vet + 全部测试
 ```
+
+Windows 上没有 make，用下面这些 mise 任务，和上面的命令一一对应：
+
+```bash
+mise install      # 按 .mise.toml 装 Go
+mise run          # 交互选择任务
+mise run build    # 只编当前平台
+mise run all      # 编译所有平台的安装包
+mise run check    # go vet + mygo vet + 全部测试
+```
+
+全部任务见 `mise tasks` 或 `.mise.toml`。
 
 产物在 `build/<系统>-<架构>/` 下：
 

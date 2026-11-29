@@ -1,0 +1,68 @@
+# MyLock —— 开发环境与构建命令（mise）
+#
+# 与根目录的 Makefile 一一对应；Windows 上用 `mise run <任务>` 代替 make。
+# 改平台列表或参数时，两边一起改。
+#
+#   mise install      按下面的 tools 装 Go
+#   mise run          交互选择任务
+#   mise run build    只编当前平台
+#   mise run all      编译全部平台
+#   mise run check    vet 加测试
+#
+# Windows 上 mise 默认用 cmd 执行任务，命令里不要写 POSIX 语法；
+# 确实需要不同的写法时用 run_windows（只有 clean 需要）。
+
+[tools]
+# 与 go.mod 的 `go` 行保持一致。
+go = "1.27.3"
+
+[tasks.build]
+description = "只编译当前平台，产物在 build/<系统>-<架构>/"
+# 不传 -platform 时 mygo 默认就是当前平台。
+run = "go tool mygo build -o build"
+
+[tasks.all]
+description = "编译全部平台的安装包"
+run = "go tool mygo build -platform linux/amd64,linux/arm64,windows/amd64,windows/arm64,darwin/universal -o build"
+
+[tasks.web]
+description = "编译浏览器版本，输出 WebAssembly 静态站点"
+run = "go tool mygo build -platform web -o build"
+
+[tasks.run]
+description = "直接运行，不打包"
+run = "go run ."
+
+[tasks.dev]
+description = "开发模式，带热重载"
+run = "go tool mygo dev"
+
+[tasks.test]
+description = "跑测试"
+env = { CGO_ENABLED = "0" }
+run = "go test ./..."
+
+[tasks.vet]
+description = "go vet 加上 mygo 的 UI 生命周期检查"
+run = "go tool mygo vet ./internal/app"
+
+[tasks.fmt]
+description = "格式化"
+run = "gofmt -l -w ."
+
+[tasks.tidy]
+description = "整理依赖"
+run = "go mod tidy"
+
+[tasks.doctor]
+description = "检查开发环境是否齐全"
+run = "go tool mygo doctor"
+
+[tasks.check]
+description = "vet 加测试，提交前跑一遍"
+depends = ["vet", "test"]
+
+[tasks.clean]
+description = "删除产物目录"
+run = "rm -rf build"
+run_windows = ["if exist build rmdir /s /q build"]

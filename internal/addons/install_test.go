@@ -25,6 +25,16 @@ func unpacked(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+// namedByPath returns the names the VPKs install under, keyed by the path each
+// was found at.
+func namedByPath(files []File) map[string]string {
+	got := make(map[string]string, len(files))
+	for _, f := range files {
+		got[filepath.ToSlash(f.Path)] = f.Name
+	}
+	return got
+}
+
 // names returns what FindVpks made of the VPKs under dir, as a map of the path
 // each one was found at to the name it installs under.
 func names(t *testing.T, dir, archive string) map[string]string {
@@ -80,13 +90,16 @@ func TestFindVpksTellsVariantsApart(t *testing.T) {
 
 // Two files whose folders reduce to the same qualifier still need names of
 // their own, and the second is numbered rather than left to collide.
+//
+// The folders differ only in case, which a case-insensitive filesystem such as
+// Windows' cannot hold as two directories, so the files go to the naming
+// directly rather than through a directory.
 func TestFindVpksNumbersNamesThatStillCollide(t *testing.T) {
-	dir := unpacked(t, map[string]string{
-		"A/pak01_dir.vpk": "one",
-		"a/pak01_dir.vpk": "two",
-	})
+	got := namedByPath(nameFiles([]found{
+		{archive: "mod.zip", rel: "A/pak01_dir.vpk", path: "A/pak01_dir.vpk", name: "pak01_dir.vpk", size: 1},
+		{archive: "mod.zip", rel: "a/pak01_dir.vpk", path: "a/pak01_dir.vpk", name: "pak01_dir.vpk", size: 1},
+	}))
 
-	got := names(t, dir, "mod.zip")
 	want := map[string]string{
 		"A/pak01_dir.vpk": "pak01-mod-a_dir.vpk",
 		"a/pak01_dir.vpk": "pak01-mod-a-2_dir.vpk",
