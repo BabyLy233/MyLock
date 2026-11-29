@@ -80,7 +80,7 @@ func (s *skinsPage) view(c *ui.Context) {
 	a.loadHeroNames(false)
 	a.loadHeroArts(false)
 
-	a.deleteDialog(c)
+	s.deleteDialog(c)
 
 	mods := a.installed()
 	infos := a.modInfos()

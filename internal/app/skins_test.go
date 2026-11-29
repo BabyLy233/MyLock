@@ -261,6 +261,41 @@ func TestSkinsPageStaysUpWhileASwitchRuns(t *testing.T) {
 	}
 }
 
+// A skin's 删除 asks and then removes it, as the same button does on the mods
+// page: the page keeps the question in its own state, so it is its own dialog
+// that has to be drawn.
+func TestDeletingASkinFromTheSkinsPage(t *testing.T) {
+	a := newApp()
+	install, profile := fakeGame(t)
+	addMod(t, profile, "1", "yamato.vpk")
+	a.library = map[string]config.ModInfo{
+		"1": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato"},
+	}
+	withHeroes(a, "Yamato")
+	a.router.Push("/skins")
+	tt := show(t, a, install, profile)
+
+	if err := tt.Click("删除 1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("删除“Yamato Cyber”？") {
+		t.Fatalf("clicking 删除 did not ask first: %q", tt.Texts())
+	}
+
+	if err := tt.Click("确认删除"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the skin to be deleted", func() bool { return !a.installed().reading })
+
+	if got := a.installed().list; len(got) != 0 {
+		t.Errorf("the deleted skin is still listed: %+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(profile.Dir, "1_yamato.vpk")); err == nil {
+		t.Error("the deleted skin's files are still on disk")
+	}
+}
+
 // enabled reports whether a mod is on in what the app last read.
 func enabled(a *app, id string) bool {
 	for _, mod := range a.installed().list {
