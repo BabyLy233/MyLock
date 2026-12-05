@@ -89,13 +89,16 @@ func updateFor(snapshot gb.UpdateSnapshot, info config.ModInfo, mod addons.Mod) 
 		return availableUpdate{}, false
 	}
 
-	// A file the user installed is gone from the catalogue, which is what an
-	// author replacing it looks like.
+	// A file the user installed that the page no longer offers is what an
+	// author replacing it looks like. The old upload is usually still listed,
+	// but as an archived file the page no longer hands out, so being in the
+	// reply is not what says the user has it.
+	offered := offeredFiles(snapshot.Files)
 	replaced := slices.ContainsFunc(info.FileIDs, func(id int) bool {
-		return !slices.ContainsFunc(snapshot.Files, func(file gb.File) bool { return file.ID == id })
+		return !slices.ContainsFunc(offered, func(file gb.File) bool { return file.ID == id })
 	})
 	if replaced {
-		return availableUpdate{When: newest.Added}, true
+		return availableUpdate{When: newestFile(offered).Added}, true
 	}
 
 	var changed time.Time

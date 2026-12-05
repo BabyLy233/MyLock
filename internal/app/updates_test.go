@@ -68,6 +68,19 @@ func TestUpdateFor(t *testing.T) {
 			want: true,
 		},
 		{
+			// Replacing a file does not delete it: the site archives the old
+			// upload and lists it beside its replacement, so the installed
+			// file is still in the reply and only the archived mark says the
+			// user does not have what the page offers.
+			name: "the installed file was archived by a replacement",
+			snapshot: gb.UpdateSnapshot{Files: []gb.File{
+				remoteFile(8, installedAt.Add(time.Hour)),
+				{ID: 7, Name: "file-7.zip", Added: installedAt.Add(-time.Hour), Archived: true},
+			}},
+			info: config.ModInfo{Installed: installedAt, FileIDs: []int{7}},
+			want: true,
+		},
+		{
 			// A mod made of several downloads is as out of date when one of
 			// them changes as when the only one does.
 			name: "one of several installed files was updated",
@@ -121,6 +134,22 @@ func TestUpdateFor(t *testing.T) {
 				t.Fatalf("updateFor = %+v, %v, want available %v", update, ok, tt.want)
 			}
 		})
+	}
+}
+
+// An update that replaces the installed file is dated when the replacement was
+// uploaded, which is the date the card shows.
+func TestUpdateForIsDatedByTheReplacement(t *testing.T) {
+	replacement := installedAt.Add(48 * time.Hour)
+	update, ok := updateFor(gb.UpdateSnapshot{Files: []gb.File{
+		{ID: 8, Name: "qol-lock-411.zip", Added: replacement},
+		{ID: 7, Name: "qollock410.zip", Added: installedAt.Add(-time.Hour), Archived: true},
+	}}, config.ModInfo{Installed: installedAt, FileIDs: []int{7}}, addons.Mod{})
+	if !ok {
+		t.Fatal("updateFor = no update, want the replacement to count")
+	}
+	if !update.When.Equal(replacement) {
+		t.Errorf("updateFor dated the update %v, want the replacement's %v", update.When, replacement)
 	}
 }
 
