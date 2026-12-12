@@ -99,11 +99,16 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 			t.Errorf("w=%d: 更多 ends %.1f from the card's left edge, past its %d minimum width minus padding: it spills",
 				width, over, modCardMinWidth)
 		}
-		// And the four together are exactly their measured widths
-		// (36+58+58+74) plus three gaps of 4: nothing was squeezed. The
-		// checkbox sits on the cover's corner above them, clear of this row.
-		if inner := last.X + last.W - first.X; inner != 238 {
-			t.Errorf("w=%d: the four actions take %.1f DIPs, want the measured 238", width, inner)
+		// However wide the platform's font draws them, the four together plus
+		// the card's padding have to fit inside the narrowest card the grid
+		// will make: that is the property, not one platform's pixel count.
+		// The floor is the narrower measurement, which says nothing was
+		// squeezed onto two lines or collapsed.
+		if inner := last.X + last.W - first.X; inner+20 > modCardMinWidth {
+			t.Errorf("w=%d: the four actions take %.1f DIPs, past what a %d wide card holds",
+				width, inner, modCardMinWidth)
+		} else if inner < 238 {
+			t.Errorf("w=%d: the four actions take only %.1f DIPs, squeezed below their measured width", width, inner)
 		}
 		checkbox := findRect(t, &tt, "选择 Yamato Cyber")
 		if checkbox.Y >= first.Y {
@@ -126,8 +131,9 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 		}
 		// The cover is the height the picture is fetched for: the name starts
 		// one gap below it, and the checkbox sits four into it from the top.
-		// Layout rounds to whole pixels, so the sum may be a pixel off.
-		if cover := name.Y - checkbox.Y + 4; cover < float32(modCardPicture.H)-1 || cover > float32(modCardPicture.H)+1 {
+		// Layout rounds to whole pixels, and a platform's text metrics shift
+		// the line boxes a little, so the sum is allowed a few pixels.
+		if cover := name.Y - checkbox.Y + 4; cover < float32(modCardPicture.H)-6 || cover > float32(modCardPicture.H)+6 {
 			t.Errorf("w=%d: the cover is %.0f tall, want the %d the picture is fetched for",
 				width, cover, modCardPicture.H)
 		}

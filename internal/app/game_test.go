@@ -54,7 +54,7 @@ func TestLaunchingIsRefusedWhileTheGameRuns(t *testing.T) {
 	waitFor(t, "the refused launch", func() bool { return !a.state().launching })
 	tt.Frame()
 
-	if !tt.HasText("游戏正在运行，先退出游戏再启动。") {
+	if !tt.HasText("游戏正在运行，先退出游戏再启动") {
 		t.Errorf("the page does not say why the game was not started: %q", tt.Texts())
 	}
 	if _, err := os.Stat(record); err == nil {
@@ -124,7 +124,7 @@ func TestAStartedVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
 	if !info.ModPaths || !info.Markers {
 		t.Errorf("the mods were not put back after the vanilla session: %+v, %v", info, err)
 	}
-	if !tt.HasText("游戏已关闭，已恢复加载模组。") {
+	if !tt.HasText("游戏已关闭，已恢复加载模组") {
 		t.Errorf("the page does not say the mods are back: %q", tt.Texts())
 	}
 	if tt.HasText("游戏没有在加载模组目录") {

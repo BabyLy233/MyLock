@@ -1255,15 +1255,15 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 // picture, five lines of text and the actions under them.
 //
 // The width is set by the card's action row at its widest: switch, 更新,
-// 商店 and 更多 measure 36+4+58+4+58+4+74 = 238 DIPs together (measured with
-// the test renderer), plus the card's 10px padding each side — 258 before any
-// headroom for a wider system font, hence 268. (The selection checkbox sits
-// on the cover's corner, outside this row, so it costs the row nothing.)
-// Below that the last button spills past the card's right edge at every
-// window size, maximized included, because widening the window adds columns
-// instead of widening cards.
+// 商店 and 更多. Measured with the test renderer they take 238 DIPs on Windows
+// and 256 on Linux, whose fonts are wider, plus the card's 10px padding each
+// side -- 276 for the wider platform, hence 288 with headroom. (The selection
+// checkbox sits on the cover's corner, outside this row, so it costs the row
+// nothing.) Below the wider figure the last button spills past the card's
+// right edge at every window size, maximized included, because widening the
+// window adds columns instead of widening cards.
 const (
-	modCardMinWidth = 268
+	modCardMinWidth = 288
 	modCardHeight   = 310
 )
 
