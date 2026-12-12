@@ -380,6 +380,20 @@ type updateFilesState struct {
 	// replaced reports that a file the user installed is no longer offered,
 	// which is what an author replacing it looks like.
 	replaced bool
+	// installedFiles are the files the mod was installed from, looked up in
+	// everything the page lists -- archived files included, which is where a
+	// file the author has replaced still is. The dialog shows them so the user
+	// can see which file they actually have.
+	installedFiles []installedFile
+}
+
+// installedFile is one file the library recorded at install time. A recorded
+// id the page no longer lists at all keeps its id, with found false, so the
+// dialog can still name it.
+type installedFile struct {
+	id    int
+	file  gb.File
+	found bool
 }
 
 func (a *app) updateFilesState() updateFilesState {
@@ -399,6 +413,7 @@ func (a *app) updateFilesState() updateFilesState {
 	state.info = info
 	state.installed = info.Installed
 	state.latest = latestUpload(snapshot)
+	state.installedFiles = installedFilesOf(info.FileIDs, snapshot.Files)
 	if len(info.FileIDs) > 0 {
 		offered := offeredFiles(snapshot.Files)
 		state.replaced = slices.ContainsFunc(info.FileIDs, func(id int) bool {
@@ -406,6 +421,22 @@ func (a *app) updateFilesState() updateFilesState {
 		})
 	}
 	return state
+}
+
+// installedFilesOf looks the recorded ids up in the page's files, archived ones
+// included, and keeps the order they were recorded in. A file the page no
+// longer lists comes back not found rather than dropped: knowing it is gone is
+// the answer the user is after.
+func installedFilesOf(ids []int, files []gb.File) []installedFile {
+	out := make([]installedFile, 0, len(ids))
+	for _, id := range ids {
+		entry := installedFile{id: id}
+		if i := slices.IndexFunc(files, func(file gb.File) bool { return file.ID == id }); i >= 0 {
+			entry.file, entry.found = files[i], true
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // latestUpload is when an author last touched a submission: the page's own
@@ -543,6 +574,7 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 				ui.Text(c, "作者已替换你安装的文件，默认选中最新版本。").
 					FontSize(12).TextColor(t.Warning)
 			}
+			a.installedFilesBlock(c, state)
 			ui.Text(c, "作者提供了多个文件。更新会下载勾选的文件，并用它们替换已安装的文件。").
 				FontSize(12).TextColor(t.TextMuted)
 
@@ -562,7 +594,12 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 						installed := slices.Contains(state.info.FileIDs, file.ID)
 						ui.Column(c).FillWidth().Gap(2).Children(func() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								// The name is also on the block above and on the
+								// row beside it, so the box carries a name of
+								// its own: a click, and a screen reader, then
+								// know which one it is.
 								ui.Checkbox(c, &picked, file.Name).
+									Label("更新文件 " + file.Name).
 									OnChange(func() { a.pickUpdateFile(file.ID, picked) })
 								// Which file the mod was installed from is not
 								// something the page says: it is what the library
@@ -612,6 +649,21 @@ const updateFileRow = 60
 // line; the store page's describeFile is shared with the install flow and
 // stays as it is.
 func updateFileLine(file gb.File) string {
+	return fileFacts(file, true)
+}
+
+// installedFileLine is the same line for a file the user already has. The
+// archive mark is left off: the block that shows these says it with a badge
+// beside the name, and saying it twice in one line reads as two facts.
+func installedFileLine(file gb.File) string {
+	return fileFacts(file, false)
+}
+
+// fileFacts is what the page says about one file, in the order a person reading
+// it cares about: when it was uploaded, how big it is, how many times it was
+// taken, the author's note, what the site's scan made of it, and -- when asked
+// for -- whether it is an older version the author replaced.
+func fileFacts(file gb.File, archiveMark bool) string {
 	var parts []string
 	if !file.Added.IsZero() {
 		parts = append(parts, "上传于 "+file.Added.Format(updateDateLayout))
@@ -628,7 +680,7 @@ func updateFileLine(file gb.File) string {
 	if file.Scan != "" && !strings.EqualFold(file.Scan, "clean") {
 		parts = append(parts, "扫描结果 "+file.Scan)
 	}
-	if file.Archived {
+	if archiveMark && file.Archived {
 		parts = append(parts, "旧版本")
 	}
 	return strings.Join(parts, " · ")
@@ -646,6 +698,43 @@ func groupedCount(n int) string {
 		out.WriteRune(digit)
 	}
 	return out.String()
+}
+
+// installedFilesBlock says which file of this mod the user actually has. The
+// list below can only offer what the author still hands out, so a file the
+// author archived -- or removed outright -- is missing from it, and "none of
+// these is marked installed" would leave the user guessing what they have.
+func (a *app) installedFilesBlock(c *ui.Context, state updateFilesState) {
+	t := c.Theme()
+	ui.Column(c).FillWidth().Gap(3).Children(func() {
+		ui.Text(c, "你当前安装的文件").FontSize(12).Bold()
+		if len(state.installedFiles) == 0 {
+			ui.Text(c, "没有记录来源文件（可能是手动安装或旧版本安装）。").
+				FontSize(11).TextColor(t.TextMuted)
+			return
+		}
+		for _, entry := range state.installedFiles {
+			entry := entry
+			if !entry.found {
+				ui.Text(c, fmt.Sprintf("该文件已从作者页面移除（#%d）", entry.id)).
+					FontSize(11).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+				continue
+			}
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, entry.file.Name).FontSize(11).MaxLines(1).Ellipsis("…")
+					if entry.file.Archived {
+						chip(c, "已归档", toneWarning,
+							"作者已把这个文件归档，页面不再提供下载，但它仍是本机安装的那个。")
+					}
+				})
+				if line := installedFileLine(entry.file); line != "" {
+					ui.Text(c, line).FontSize(11).TextColor(t.TextMuted).
+						MaxLines(2).Ellipsis("…")
+				}
+			})
+		}
+	})
 }
 
 // runUpdate is the update itself: fetch the mod's page again, match the files

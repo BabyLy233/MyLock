@@ -312,11 +312,11 @@ func TestUpdatingAModOfSeveralFilesAsksWhichOnes(t *testing.T) {
 	}
 
 	// Choose the variant the user did not have, and let go of the installed one.
-	if err := tt.Click("variant.zip"); err != nil {
+	if err := tt.Click("更新文件 variant.zip"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("base.zip"); err != nil {
+	if err := tt.Click("更新文件 base.zip"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

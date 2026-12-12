@@ -174,6 +174,115 @@ func TestUpdateFileLine(t *testing.T) {
 	}
 }
 
+// When the installed file is still on offer, the block at the top names it and
+// the list marks the same file, so the two agree on what this machine has.
+func TestDialogNamesTheInstalledFileThatIsStillOffered(t *testing.T) {
+	_, tt := updateFilesApp(t,
+		config.ModInfo{Name: "Yamato skin", Installed: installedAt, FileIDs: []int{7}},
+		gb.UpdateSnapshot{Files: []gb.File{
+			{ID: 7, Name: "base.zip", Added: installedAt.Add(time.Hour), Size: 1024},
+			{ID: 8, Name: "variant.zip", Added: installedAt.Add(48 * time.Hour)},
+		}})
+
+	if !tt.HasText("你当前安装的文件") {
+		t.Fatalf("the dialog has no block for what is installed: %q", tt.Texts())
+	}
+	// Once in the block, once as the check box's label in the list.
+	if got := countText(tt.Texts(), "base.zip"); got != 2 {
+		t.Errorf("base.zip is named %d times, want the block and the list: %q", got, tt.Texts())
+	}
+	if !tt.HasText("已安装") {
+		t.Errorf("the list does not mark the installed file: %q", tt.Texts())
+	}
+}
+
+// An author who archived the installed file leaves the list without it: the
+// block is then the only place the file is named, with a badge saying why.
+func TestDialogNamesAnArchivedInstalledFile(t *testing.T) {
+	_, tt := updateFilesApp(t,
+		config.ModInfo{Name: "Yamato skin", Installed: installedAt, FileIDs: []int{9}},
+		gb.UpdateSnapshot{Files: []gb.File{
+			{ID: 8, Name: "variant.zip", Added: installedAt.Add(48 * time.Hour)},
+			{ID: 9, Name: "yamato_old.zip", Added: installedAt.Add(time.Hour), Archived: true},
+		}})
+
+	if !tt.HasText("yamato_old.zip") {
+		t.Fatalf("the installed archived file is not named: %q", tt.Texts())
+	}
+	if !tt.HasText("已归档") {
+		t.Errorf("the archived file is not marked as archived: %q", tt.Texts())
+	}
+	// The list cannot offer it, so the archive is said once, by the badge.
+	if got := countText(tt.Texts(), "已安装"); got != 0 {
+		t.Errorf("已安装 is marked %d times for a file the list does not offer", got)
+	}
+}
+
+// A recorded file the page no longer lists at all is named by its id: knowing
+// it is gone is the answer the user came for.
+func TestDialogNamesAnInstalledFileThePageNoLongerLists(t *testing.T) {
+	_, tt := updateFilesApp(t,
+		config.ModInfo{Name: "Yamato skin", Installed: installedAt, FileIDs: []int{99}},
+		gb.UpdateSnapshot{Files: []gb.File{
+			{ID: 7, Name: "base.zip", Added: installedAt.Add(time.Hour)},
+			{ID: 8, Name: "variant.zip", Added: installedAt.Add(48 * time.Hour)},
+		}})
+
+	if !tt.HasText("该文件已从作者页面移除（#99）") {
+		t.Errorf("the dialog does not name the removed file: %q", tt.Texts())
+	}
+}
+
+// A mod with no recorded files says so rather than leaving the block blank.
+func TestDialogSaysWhenNoInstalledFileIsRecorded(t *testing.T) {
+	_, tt := updateFilesApp(t,
+		config.ModInfo{Name: "Yamato skin", Installed: installedAt},
+		gb.UpdateSnapshot{Files: []gb.File{
+			{ID: 7, Name: "base.zip", Added: installedAt.Add(time.Hour)},
+			{ID: 8, Name: "variant.zip", Added: installedAt.Add(48 * time.Hour)},
+		}})
+
+	if !tt.HasText("没有记录来源文件（可能是手动安装或旧版本安装）。") {
+		t.Errorf("the dialog says nothing about an unrecorded install: %q", tt.Texts())
+	}
+}
+
+// A mod installed from several files names every one of them, in the order
+// they were recorded.
+func TestDialogNamesEveryInstalledFile(t *testing.T) {
+	_, tt := updateFilesApp(t,
+		config.ModInfo{Name: "Yamato skin", Installed: installedAt, FileIDs: []int{9, 10}},
+		gb.UpdateSnapshot{Files: []gb.File{
+			{ID: 8, Name: "variant.zip", Added: installedAt.Add(48 * time.Hour)},
+			{ID: 9, Name: "base.zip", Added: installedAt.Add(time.Hour), Archived: true},
+			{ID: 10, Name: "effects.zip", Added: installedAt.Add(2 * time.Hour), Archived: true},
+		}})
+
+	for _, want := range []string{"base.zip", "effects.zip"} {
+		if !tt.HasText(want) {
+			t.Errorf("the dialog does not name the installed %q: %q", want, tt.Texts())
+		}
+	}
+	if got := countText(tt.Texts(), "已归档"); got != 2 {
+		t.Errorf("已归档 is marked %d times, want both installed files", got)
+	}
+}
+
+// The block's own line leaves the archive mark to the badge beside the name,
+// while the list's line keeps it.
+func TestInstalledFileLineLeavesTheArchiveToTheBadge(t *testing.T) {
+	file := gb.File{ID: 9, Name: "old.zip", Added: installedAt, Size: 1024, Archived: true}
+	if got := installedFileLine(file); strings.Contains(got, "旧版本") {
+		t.Errorf("installedFileLine = %q, want no archive note", got)
+	}
+	if got := updateFileLine(file); !strings.Contains(got, "旧版本") {
+		t.Errorf("updateFileLine = %q, want the archive note", got)
+	}
+	if got := installedFileLine(file); !strings.Contains(got, "上传于 2026-03-01") {
+		t.Errorf("installedFileLine = %q, want the upload date kept", got)
+	}
+}
+
 // countText is how many of a view's texts are exactly s.
 func countText(texts []string, s string) int {
 	n := 0
