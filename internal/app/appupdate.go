@@ -94,9 +94,6 @@ func updateUnavailableReason() string {
 	case "windows":
 		return "Windows 上只有安装到用户目录（%LOCALAPPDATA%\\Programs）的版本能自更新；" +
 			"放在 Program Files 等无写权限位置的版本请手动下载新版本。"
-	case "darwin":
-		return "macOS 上只有用户可写位置（如 ~/Applications）的 .app 能自更新；" +
-			"装在 /Applications 的版本需要管理员权限，或请手动下载新版本。"
 	default:
 		return "请用安装这个版本时的同一种方式更新。"
 	}

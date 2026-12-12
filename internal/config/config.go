@@ -79,8 +79,8 @@ type Config struct {
 	Proxy proxy.Config `json:"proxyConfig,omitzero"`
 }
 
-// Path returns the file the app keeps its settings in: ~/.config on Linux,
-// %AppData% on Windows, and ~/Library/Application Support on macOS.
+// Path returns the file the app keeps its settings in: ~/.config on Linux and
+// %AppData% on Windows.
 func Path() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {

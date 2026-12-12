@@ -4,7 +4,6 @@
 # 需要一次性准备：
 #   - mygo.json 里的 updates（publicKey、github、changelog）
 #   - 仓库 Secret MYGO_UPDATER_PRIVATE_KEY：mygo keygen 生成的私钥内容
-#   - macOS 如果要正式分发，再加签名 / 公证的凭据（见 README）
 #
 # 标签写成 v0.2.0，和 CHANGELOG.md 里的「## 0.2.0」对应。
 
@@ -101,8 +100,6 @@ jobs:
             platform: linux/amd64,linux/arm64
           - os: windows-latest
             platform: windows/amd64,windows/arm64
-          - os: macos-latest
-            platform: darwin/universal
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

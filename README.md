@@ -18,6 +18,9 @@ MyLock 从 [GameBanana](https://gamebanana.com/games/20948) 浏览和安装 Dead
 没写架构的安装包按机器选择：普通 Intel / AMD 电脑用 `amd64`，ARM 设备用
 `arm64`。
 
+目前 Windows 是唯一经过真机测试的平台；Linux 版本可以正常构建并通过自动化
+测试，但还没有在真实设备上验证过。macOS 版本不再提供。
+
 ### Windows
 
 **安装版**：下载 `MyLock Setup <版本> amd64.exe`（ARM 设备用 `arm64`），运行后
@@ -107,14 +110,14 @@ curl -fsSL https://github.com/BabyLy233/MyLock/releases/latest/download/install.
 - 启动后自动检查（每天一次），也可以在设置页手动检查
 - 更新窗口显示版本、日期和更新说明，可以安装、稍后提醒或跳过这个版本
 - 下载有进度，更新包带 Ed25519 签名，校验通过后原地替换并重启
-- 开发构建和包管理器安装的版本（`.deb`、AppImage、只读的 `/Applications`）
-  会说明为什么不能自更新，不显示会失败的按钮
+- 开发构建和包管理器安装的版本（如 `.deb`）会说明为什么不能自更新，不显示
+  会失败的按钮
 
 **启动游戏**
 
 - 「启用模组」总开关决定游戏加载不加载模组：开时「启动游戏」写入当前 profile 的搜索路径后交给 Steam；关时 `gameinfo.gi` 改回游戏自带的样子，从 Steam 启动也一样不加载模组，直到把开关打开
 - 支持 Steam 自动检测（会遍历所有库），也可以手动指定包含 `game/citadel` 的目录
-- Linux / macOS 上通过 Steam 的 Proton / Wine 启动 Windows 版游戏
+- Linux 上通过 Steam 的 Proton / Wine 启动 Windows 版游戏
 
 **其它**
 
@@ -156,7 +159,6 @@ mise run check    # go vet + mygo vet + 全部测试
 | --- | --- |
 | Linux | `mylock`、`.deb`、`.tar.gz` |
 | Windows | `mylock.exe`、安装包 |
-| macOS | `.app`、`.dmg`（签名和 `.dmg` 需要 macOS） |
 
 ## 发布
 
@@ -196,20 +198,18 @@ mise run check    # go vet + mygo vet + 全部测试
    `version` 完全一致。然后推 `v<版本>` 标签，或用 Actions 里的
    `release` 手动指定版本运行。
 
-macOS 正式分发还需要 Apple Developer ID 签名和公证，Windows 建议做代码
-签名，否则用户首次运行会看到 Gatekeeper / SmartScreen 提示。没有这些凭据
-也能发布更新，只是安装体验差一些；macOS 证书和公证凭据的导入要另外加进
-workflow。
+Windows 建议做代码签名，否则用户首次运行会看到 SmartScreen 提示。没有签名
+也能发布更新，只是安装体验差一些；证书的导入要另外加进 workflow。
 
 ## 数据位置
 
 配置和图片缓存都放在各平台的标准目录里：
 
-| 用途 | Linux | Windows | macOS |
-| --- | --- | --- | --- |
-| 设置 | `~/.config/mylock/config.json` | `%AppData%\mylock\config.json` | `~/Library/Application Support/mylock/config.json` |
-| 配置档、模组库与兼容性缓存 | 同目录的 `profiles.json`、`library.json`、`mod-health.json` | 同左 | 同左 |
-| 图片缓存 | `~/.cache/mylock/images` | `%LocalAppData%\mylock\images` | `~/Library/Caches/mylock/images` |
+| 用途 | Linux | Windows |
+| --- | --- | --- |
+| 设置 | `~/.config/mylock/config.json` | `%AppData%\mylock\config.json` |
+| 配置档、模组库与兼容性缓存 | 同目录的 `profiles.json`、`library.json`、`mod-health.json` | 同左 |
+| 图片缓存 | `~/.cache/mylock/images` | `%LocalAppData%\mylock\images` |
 
 从改名前版本升级时，第一次启动会把旧的 `deadlock-mod-manager/config.json` 复制到新位置，旧文件保留不动。旧的图片缓存不会迁移，可以直接删除。
 

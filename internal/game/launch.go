@@ -109,10 +109,6 @@ func launchCommand(goos, steamRoot, uri string) (string, []string) {
 		// The shell's own handler for the address, which is registered by
 		// whatever installed Steam, wherever it put it.
 		return "rundll32.exe", []string{"url.dll,FileProtocolHandler", uri}
-	case "darwin":
-		// The Steam client registers the address with the system, and open is
-		// what hands it over.
-		return "open", []string{uri}
 	default:
 		if sh := inSteamRoot(steamRoot, "steam.sh"); sh != "" {
 			return sh, []string{uri}

@@ -4,7 +4,7 @@ import "strings"
 
 // processName is what the game's process is called, as the operating system
 // reports it. The game is Windows-only, so the process is this name even on
-// Linux and macOS, where it runs under Proton or Wine.
+// Linux, where it runs under Proton or Wine.
 const processName = "deadlock.exe"
 
 // Running reports whether Deadlock is running.

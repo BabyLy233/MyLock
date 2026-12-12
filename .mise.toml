@@ -23,7 +23,7 @@ run = "go tool mygo build -o build"
 
 [tasks.all]
 description = "编译全部平台的安装包"
-run = "go tool mygo build -platform linux/amd64,linux/arm64,windows/amd64,windows/arm64,darwin/universal -o build"
+run = "go tool mygo build -platform linux/amd64,linux/arm64,windows/amd64,windows/arm64 -o build"
 
 [tasks.web]
 description = "编译浏览器版本，输出 WebAssembly 静态站点"

@@ -2763,9 +2763,9 @@ func (a *app) applyTheme(source mygo.ThemeSource) {
 }
 
 // tellsModule says whether Mygo is told the appearance as well as the frame
-// being drawn in it. On macOS and Windows that is what draws the window the
-// desktop puts around the content in the chosen appearance, so the frame and
-// its title bar agree. Linux is left out, and the cost is the window's own
+// being drawn in it. On Windows that is what draws the window the desktop puts
+// around the content in the chosen appearance, so the frame and its title bar
+// agree. Linux is left out, and the cost is the window's own
 // background: it keeps the desktop's appearance rather than the chosen one,
 // which shows in the band around the content while the window is resized.
 //

@@ -73,7 +73,7 @@ mygo v0.6.0 自带 `plugins/sqlite`（无 cgo、预编译库、FTS5），本机�
 - 启用状态的真值在 `.dmm.json`，必须保持文件形式（和 Tauri 版共用）；
   SQLite 只能当索引，多一份数据就多一层一致性要维护。
 - 引入原生库的代价：首次构建/测试下载预编译库、打包要带上并签名、平台下限
-  Linux glibc ≥ 2.28 / macOS ≥ 12、还要维护 schema 迁移。
+  Linux glibc ≥ 2.28、还要维护 schema 迁移。
 
 真正值得引入的时机是本地 GameBanana catalog（见 `TODO/筛选.md` 末尾）：
 约 9 千条模组、facets、FTS5 离线搜索——那才是原项目用 SQLite 的地方。

@@ -73,9 +73,9 @@ type Cache struct {
 }
 
 // Path returns the directory the pictures are kept in, under the platform's
-// cache directory: ~/.cache on Linux, %LocalAppData% on Windows, and
-// ~/Library/Caches on macOS. These are directories the system and the user
-// treat as disposable, which is what a cache is.
+// cache directory: ~/.cache on Linux and %LocalAppData% on Windows. These are
+// directories the system and the user treat as disposable, which is what a
+// cache is.
 func Path() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {

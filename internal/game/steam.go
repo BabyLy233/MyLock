@@ -44,8 +44,6 @@ func SteamRoots() []string {
 		if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
 			roots = append(roots, filepath.Join(dir, "Steam"))
 		}
-	case "darwin":
-		roots = append(roots, join("Library", "Application Support", "Steam"))
 	default:
 		if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
 			roots = append(roots, filepath.Join(dir, "Steam"))
