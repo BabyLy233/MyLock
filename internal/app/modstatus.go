@@ -67,6 +67,9 @@ type statusChip struct {
 	tone string
 	// detail is the full statement a short label stands for, shown on hover.
 	detail string
+	// action, when set, is what clicking the chip does. Only the update count
+	// has one: it is a way into the mods behind the number.
+	action func()
 }
 
 // statusBarHeight is the room the mods page's status bar keeps, whatever it
@@ -129,7 +132,11 @@ func (a *app) modsStatusChips(c *ui.Context, s state, mods modsState, profiles p
 		set(fmt.Sprintf("正在更新 %d 个模组…", a.transfers.activeOfKind(transferUpdate)), toneMuted,
 			"进度可以在左侧「下载」里看。")
 	case updates > 0:
-		set(fmt.Sprintf("有 %d 个模组可以更新。", updates), toneAccent, "点模组上的「更新」安装新版本。")
+		set(fmt.Sprintf("有 %d 个模组可以更新。", updates), toneAccent,
+			"只看需要更新的模组（再点一次关闭）。")
+		// The chip is the count the user reads before going to look for the
+		// mods behind it; clicking it is what shows them.
+		primary.action = a.toggleModsUpdatable
 	case s.launched != "":
 		set(s.launched, toneSuccess, "")
 	case s.restored != "":
@@ -168,7 +175,12 @@ func (a *app) statusBar(c *ui.Context, s state, chips []statusChip) {
 		}
 		ui.Spacer(c)
 		for _, item := range chips {
-			chip(c, item.text, item.tone, item.detail)
+			label := chip(c, item.text, item.tone, item.detail)
+			if item.action != nil {
+				// A pointer over it is what says the count can be clicked: a
+				// chip looks like a label otherwise.
+				label.OnClick(item.action).Cursor(ui.CursorPointer)
+			}
 		}
 	})
 }

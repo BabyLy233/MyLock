@@ -178,6 +178,12 @@ type app struct {
 	// It is kept in config.json beside the layout; a file without the field
 	// reads back as showing everything, which is the first run's state.
 	modsEnabledOnly bool
+	// modsUpdatableOnly narrows the mods page to the mods the last update check
+	// found a new version for. It is deliberately not saved: before the first
+	// check nothing is known to be updatable, so a remembered filter would make
+	// the page open empty until a check ran, which reads as having lost the
+	// mods. Guarded by mu with the rest of what the view reads.
+	modsUpdatableOnly bool
 	// fileservers is the GameBanana download servers last read, with the ones
 	// that are up first. fileserversBusy and fileserversErr are the state of
 	// the read, and fileserversTried says one has been started, so that the
@@ -382,6 +388,8 @@ type state struct {
 	modsSort string
 	// modsEnabledOnly narrows the mods page to enabled mods.
 	modsEnabledOnly bool
+	// modsUpdatableOnly narrows the mods page to the mods with an update.
+	modsUpdatableOnly bool
 	// modsSelecting is whether the mods page is in selection mode.
 	modsSelecting bool
 	// fileservers are the download servers last read, the preference downloads
@@ -646,13 +654,16 @@ func (a *app) modsPage(c *ui.Context) {
 	// order: an order that changes with a switch is one a click can land in
 	// the wrong row of.
 	list := sortedMods(mods.list, infos, s.modsSort)
-	// The filter narrows only what is shown. The health and update checks
-	// above already read the whole profile, and the selection keeps ids the
-	// filter hides, so neither is disturbed by searching.
-	filtered := a.filterMods(list, infos)
 	ups := a.updateState()
 	updates := updateCount(mods.list, infos, ups.snapshots)
 	active := a.transfers.activeByMod()
+	// The filter narrows only what is shown. The health and update checks
+	// above already read the whole profile, and the selection keeps ids the
+	// filter hides, so neither is disturbed by searching. "Updatable" is the
+	// same verdict the badges are drawn from, so the two cannot disagree.
+	filtered := a.filterMods(list, infos, func(mod addons.Mod, info config.ModInfo) bool {
+		return a.modWorkFor(mod, info, ups.snapshots, active).hasUpdate
+	})
 
 	a.deleteDialog(c)
 	a.bulkConflictDialog(c)
@@ -699,7 +710,7 @@ func (a *app) modsPage(c *ui.Context) {
 		// The list takes the rest of the page and scrolls itself; the batch bar
 		// for a selection floats over its bottom rather than pushing it down.
 		ui.Box(c).Grow(1).Children(func() {
-			a.modsContent(c, s, mods, filtered, infos, health, ups, active)
+			a.modsContent(c, s, mods, filtered, infos, health, ups, active, updates)
 			a.modsBatchBar(c, s, mods)
 		})
 		a.modsFooter(c, s, profiles, mods, filtered)
@@ -751,6 +762,13 @@ func (a *app) modsToolsRow(c *ui.Context, s state, mods modsState, ups updatesSt
 			Label("只看已启用模组").
 			Shrink(0).
 			OnChange(func() { a.setModsEnabledOnly(onlyEnabled) })
+		// The answer to "which of these do I actually have to click": the
+		// count in the status bar says how many there are, this shows them.
+		onlyUpdatable := s.modsUpdatableOnly
+		ui.Checkbox(c, &onlyUpdatable, "只看可更新").
+			Label("只看需要更新的模组").
+			Shrink(0).
+			OnChange(func() { a.setModsUpdatableOnly(onlyUpdatable) })
 		selectLabel := "选择"
 		if a.modsSelecting {
 			selectLabel = "退出选择"
@@ -836,7 +854,7 @@ func (a *app) modsMoreMenu(c *ui.Context, s state, mods modsState, ups updatesSt
 // scrolls inside rather than the page.
 func (a *app) modsContent(c *ui.Context, s state, mods modsState, filtered []addons.Mod,
 	infos map[string]config.ModInfo, health healthView, ups updatesState,
-	active map[string]transferView) {
+	active map[string]transferView, updates int) {
 	t := c.Theme()
 	switch {
 	case s.install == nil:
@@ -860,8 +878,22 @@ func (a *app) modsContent(c *ui.Context, s state, mods modsState, filtered []add
 	// A filter that hides everything says so rather than leaving a blank page:
 	// the mods are still there, and the checks still ran on them.
 	if len(filtered) == 0 {
-		ui.Text(c, "没有符合条件的模组，换个搜索词或关掉「只看已启用」试试。").
-			TextColor(t.TextMuted)
+		switch {
+		// "Nothing to update" means two different things, and the difference
+		// is what the user needs next: a check that found nothing to update is
+		// the end of the matter, while a page that has not checked yet does not
+		// know. Saying the first when it is the second would be a lie -- and so
+		// would saying either when the updates are there and only the search
+		// hides them.
+		case s.modsUpdatableOnly && updates == 0 && !ups.checking && ups.checkedAt.IsZero():
+			ui.Text(c, "还没有检查过更新，先到「更多 → 检查更新」查一次。").
+				TextColor(t.TextMuted)
+		case s.modsUpdatableOnly && updates == 0:
+			ui.Text(c, "没有需要更新的模组。").TextColor(t.TextMuted)
+		default:
+			ui.Text(c, "没有符合条件的模组，换个搜索词或关掉上面的筛选试试。").
+				TextColor(t.TextMuted)
+		}
 		return
 	}
 	// Both layouts show the same mods and leave the same actions on each one.
@@ -1403,15 +1435,19 @@ func (a *app) exitSelectionMode() {
 	a.mu.Unlock()
 }
 
-// filterMods narrows an ordered list to what the search text and the
-// enabled-only switch leave showing. The search is a plain local substring
-// over the name, author and hero -- the same words the row already shows --
-// and it never reaches the network. Nothing else reads this list: the health
-// and update checks work on the whole profile, selection included.
-func (a *app) filterMods(list []addons.Mod, infos map[string]config.ModInfo) []addons.Mod {
+// filterMods narrows an ordered list to what the search text and the two
+// switches leave showing. The search is a plain local substring over the name,
+// author and hero -- the same words the row already shows -- and it never
+// reaches the network. updatable is the update check's own verdict for a mod,
+// passed in so this cannot disagree with the badges. Nothing else reads this
+// list: the health and update checks work on the whole profile, and a hidden
+// mod stays selected.
+func (a *app) filterMods(list []addons.Mod, infos map[string]config.ModInfo,
+	updatable func(addons.Mod, config.ModInfo) bool) []addons.Mod {
 	query := strings.ToLower(strings.TrimSpace(a.modsQuery))
 	enabledOnly := a.modsEnabledOnly
-	if query == "" && !enabledOnly {
+	updatableOnly := a.modsUpdatableOnly
+	if query == "" && !enabledOnly && !updatableOnly {
 		return list
 	}
 	out := make([]addons.Mod, 0, len(list))
@@ -1419,8 +1455,11 @@ func (a *app) filterMods(list []addons.Mod, infos map[string]config.ModInfo) []a
 		if enabledOnly && !mod.Enabled {
 			continue
 		}
+		info := infos[mod.ID]
+		if updatableOnly && !updatable(mod, info) {
+			continue
+		}
 		if query != "" {
-			info := infos[mod.ID]
 			haystack := strings.ToLower(modName(mod.ID, info) + " " + info.Author + " " + a.heroFor(mod.ID, info))
 			if !strings.Contains(haystack, query) {
 				continue
@@ -1429,6 +1468,28 @@ func (a *app) filterMods(list []addons.Mod, infos map[string]config.ModInfo) []a
 		out = append(out, mod)
 	}
 	return out
+}
+
+// setModsUpdatableOnly records the update-only filter. It lives in memory for
+// this run only: see the field's comment for why it is not written down.
+func (a *app) setModsUpdatableOnly(on bool) {
+	a.mu.Lock()
+	if a.modsUpdatableOnly == on {
+		a.mu.Unlock()
+		return
+	}
+	a.modsUpdatableOnly = on
+	a.mu.Unlock()
+	a.invalidate()
+}
+
+// toggleModsUpdatable flips the update-only filter, which the status bar's
+// "there are updates" chip does when it is clicked.
+func (a *app) toggleModsUpdatable() {
+	a.mu.Lock()
+	on := a.modsUpdatableOnly
+	a.mu.Unlock()
+	a.setModsUpdatableOnly(!on)
 }
 
 // setModsEnabledOnly records the enabled-only filter and remembers it for the
@@ -2270,6 +2331,7 @@ func (a *app) state() state {
 		modsLayout:              a.modsLayout,
 		modsSort:                a.modsSort,
 		modsEnabledOnly:         a.modsEnabledOnly,
+		modsUpdatableOnly:       a.modsUpdatableOnly,
 		modsSelecting:           a.modsSelecting,
 		fileservers:             slices.Clone(a.fileservers),
 		fileserversBusy:         a.fileserversBusy,
@@ -2450,6 +2512,10 @@ func (a *app) look(pinned string, remember bool, warn error) {
 		var profilesErr string
 		scanned := false
 		if lookErr == nil {
+			// An update that could not clear its backup, in this run or before
+			// a crash, leaves a directory the game never reads. This is the
+			// first quiet moment after the profile is known.
+			a.pruneReplaced(profileFor(install, folder))
 			var readErr error
 			mods, readErr = profileFor(install, folder).Read()
 			if readErr != nil {
@@ -2705,6 +2771,16 @@ func (a *app) setModsSort(mode string) {
 			log.Printf("saving the mods sort: %v", err)
 		}
 	}()
+}
+
+// pruneReplaced clears the backup directories a failed or interrupted update
+// left in a profile. It is only ever called from a goroutine that is already
+// off the main thread, and a failure is logged rather than shown: leftover
+// files are worth nothing, but they are not worth interrupting the user for.
+func (a *app) pruneReplaced(profile addons.Profile) {
+	if err := profile.PruneReplaced(); err != nil {
+		log.Printf("cleaning up replaced files in %s: %v", profile.Dir, err)
+	}
 }
 
 // fail shows a message in place of the game directory.

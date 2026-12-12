@@ -1,11 +1,13 @@
 package addons
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // unpacked makes a directory holding the named files, as an archive that has
@@ -699,6 +701,126 @@ func TestFindArchivesNumbersNamesThatStillCollide(t *testing.T) {
 	for name, contents := range want {
 		if names[name] != contents {
 			t.Errorf("%s holds %q, want %q (all names: %v)", name, names[name], contents, names)
+		}
+	}
+}
+
+// A replace directory an interrupted or failed update left behind is removed on
+// the next quiet moment; anything else in the profile is not touched, and one
+// young enough to belong to an update still running is left alone.
+func TestPruneReplaced(t *testing.T) {
+	old := time.Now().Add(-2 * time.Hour)
+
+	for _, tt := range []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+		gone  []string
+		kept  []string
+	}{
+		{
+			name: "an old backup directory goes",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, filepath.Join(dir, ".replace-123456"), map[string]string{"0": "old"})
+			},
+			gone: []string{".replace-123456"},
+		},
+		{
+			name: "a directory named some other way stays",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				writeTree(t, filepath.Join(dir, "addons-backup"), map[string]string{"0": "old"})
+				writeTree(t, filepath.Join(dir, ".cache-1"), map[string]string{"0": "old"})
+			},
+			kept: []string{"addons-backup", ".cache-1"},
+		},
+		{
+			name: "a file with the prefix stays",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, ".replace-file"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			kept: []string{".replace-file"},
+		},
+		{
+			name: "a backup young enough to be in use stays",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				name := filepath.Join(dir, ".replace-recent")
+				writeTree(t, name, map[string]string{"0": "old"})
+				if err := os.Chtimes(name, time.Now(), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			},
+			kept: []string{".replace-recent"},
+		},
+		{
+			name: "the mods themselves are left as they were",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, "599927_skin.vpk"), []byte("vpk"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			},
+			kept: []string{"599927_skin.vpk"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := Open(dir)
+			tt.setup(t, dir)
+			// Every directory the setup made is old, except the one that says
+			// otherwise.
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range entries {
+				if entry.Name() == ".replace-recent" {
+					continue
+				}
+				if err := os.Chtimes(filepath.Join(dir, entry.Name()), old, old); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if err := p.PruneReplaced(); err != nil {
+				t.Fatalf("PruneReplaced: %v", err)
+			}
+			for _, name := range tt.gone {
+				if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s is still there after the prune: %v", name, err)
+				}
+			}
+			for _, name := range tt.kept {
+				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+					t.Errorf("%s was taken by the prune: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// A profile directory that is not there at all is nothing to clean, not a
+// failure: the app asks after a directory it has only just been told about.
+func TestPruneReplacedWithoutTheDirectory(t *testing.T) {
+	p := Open(filepath.Join(t.TempDir(), "addons"))
+	if err := p.PruneReplaced(); err != nil {
+		t.Errorf("PruneReplaced of a missing directory: %v", err)
+	}
+}
+
+// writeTree writes files under dir, making it if it is not there.
+func writeTree(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

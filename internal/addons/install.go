@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 )
 
 // Install adds a mod's files to the profile, turned off.
@@ -82,6 +84,54 @@ func (p Profile) Install(id string, files []File) error {
 		return err
 	}
 	return nil
+}
+
+// replacePrefix is what Replace names the directory it keeps a mod's old files
+// in while the new ones are written. os.MkdirTemp appends its own random part.
+const replacePrefix = ".replace-"
+
+// pruneGrace is how young a replace directory has to be to be left alone: one
+// that recent may belong to an update running right now, in this process or
+// another one.
+const pruneGrace = time.Hour
+
+// PruneReplaced removes the directories an earlier Replace left behind.
+//
+// Replace keeps the old files in a directory under the profile and deletes it
+// when it is done. A file the game or a virus scanner holds, or a crash in the
+// middle of an update, can leave that directory behind for good: it is not in
+// the manifest, the game never reads it, and it only takes up disk. This
+// removes those, and nothing else -- a plain file, or a directory named any
+// other way, is left where it is. A directory that cannot be read is skipped
+// rather than failing the rest, and one younger than pruneGrace is left alone
+// because an update may be using it.
+func (p Profile) PruneReplaced() error {
+	entries, err := os.ReadDir(p.Dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	var errs []error
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), replacePrefix) || !entry.IsDir() {
+			continue
+		}
+		info, statErr := entry.Info()
+		if statErr != nil {
+			// Unreadable: whatever it is, it is not this method's to delete.
+			continue
+		}
+		if now.Sub(info.ModTime()) < pruneGrace {
+			continue
+		}
+		if removeErr := os.RemoveAll(filepath.Join(p.Dir, entry.Name())); removeErr != nil {
+			errs = append(errs, removeErr)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Replace puts another set of files in a mod's place, and reports whether the

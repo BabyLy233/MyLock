@@ -463,6 +463,9 @@ func (a *app) switchProfile(folder string) {
 				return
 			}
 		}
+		// The profile being switched to may be one an update failed in and left
+		// a backup directory behind; the switch is a quiet moment to clear it.
+		a.pruneReplaced(target)
 		a.profileWriteMu.Lock()
 		a.refreshOverlay(install, target)
 		info, err := a.patchGameInfo(install, target)
