@@ -109,9 +109,20 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 		if checkbox.Y >= first.Y {
 			t.Errorf("w=%d: the checkbox (y=%.1f) is not on the cover above the actions (y=%.1f)", width, checkbox.Y, first.Y)
 		}
+		// It sits over the cover, right-aligned, and above the name: the
+		// action row owns the card's full width again.
+		if checkbox.Y >= name.Y {
+			t.Errorf("w=%d: the checkbox (y=%.1f) is below the name (y=%.1f), not on the cover", width, checkbox.Y, name.Y)
+		}
 		if checkbox.X < cardLeft || checkbox.X+checkbox.W > float32(width) {
 			t.Errorf("w=%d: the checkbox at x=%.1f..%.1f is outside the card's %.1f..%d span",
 				width, checkbox.X, checkbox.X+checkbox.W, cardLeft, width)
+		}
+		// The card's whole content stands inside its fixed height: the action
+		// row is the last thing on it, and it ends where the card does.
+		if grew := last.Y + last.H - name.Y; grew > modCardHeight {
+			t.Errorf("w=%d: the card's content runs %.1f past its top, its height is %d",
+				width, grew, modCardHeight)
 		}
 	}
 }

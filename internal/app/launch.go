@@ -12,17 +12,16 @@ import (
 	"github.com/BabyLy233/mylock/internal/overlay"
 )
 
-// launchRow is the global mods switch and the one launch button.
+// launchControls are the global mods switch and the one launch button, which
+// the mods page's status bar shows on its left.
 //
 // The switch is the state, in gameinfo.gi as much as in the settings file:
 // off means the game loads no mods, from this button, from Steam, or after a
 // restart, until it is turned back on. The button only respects the switch;
-// there is no second, one-session way to start without mods any more.
-func (a *app) launchRow(c *ui.Context, s state) {
-	if s.install == nil {
-		return
-	}
-	t := c.Theme()
+// there is no second, one-session way to start without mods any more. What
+// each of them is doing, and what it came to, is the status bar's chips rather
+// than a line under them.
+func (a *app) launchControls(c *ui.Context, s state) {
 	mods := a.installed()
 	// Nothing is started or switched while the mods are being switched or the
 	// game's configuration is being written: both of those write that
@@ -36,48 +35,23 @@ func (a *app) launchRow(c *ui.Context, s state) {
 		launchTip = "以原版方式启动：不加载任何模组（「启用模组」开着时才会加载）。"
 	}
 
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			// Switch first and its caption after it, as the settings page's
-			// switches do: the caption is plain text beside the control.
-			ui.Switch(c, &enabled).
-				Label("启用模组").
-				Tooltip("开：游戏加载模组。关：游戏不加载任何模组，从 Steam 启动也一样，直到再打开。").
-				Disabled(busy || s.modsSwitching).
-				OnChange(func() { a.setModsEnabled(enabled) })
-			ui.Text(c, "启用模组")
-			ui.Button(c, "启动游戏").
-				Tooltip(launchTip).
-				Disabled(busy).
-				OnClick(func() { a.launch() })
-			if s.launching || s.modsSwitching {
-				ui.Spinner(c)
-			}
-		})
-		switch {
-		case s.launching:
-			ui.Text(c, "正在启动…").FontSize(12).TextColor(t.TextMuted)
-		case s.modsSwitching:
-			ui.Text(c, "正在更新游戏配置…").FontSize(12).TextColor(t.TextMuted)
-		case s.launchErr != "":
-			ui.Text(c, s.launchErr).FontSize(12).TextColor(t.Danger)
-		case s.modsToggleErr != "":
-			ui.Text(c, s.modsToggleErr).FontSize(12).TextColor(t.Danger)
-		case s.modsDisabled:
-			ui.Text(c, "模组已停用，游戏不会加载模组，直到把「启用模组」打开。").FontSize(12).TextColor(t.TextMuted)
-		// What the page says when the game is in the way comes before what an
-		// earlier session left behind: starting again is what the buttons are
-		// for, and it is what cannot be done.
-		case s.gameRunning:
-			ui.Text(c, "游戏正在运行，先退出游戏再启动。").FontSize(12).TextColor(t.TextMuted)
-		// What putting the mods back after a vanilla session came to is newer
-		// than the launch that session started with.
-		case s.restoreErr != "":
-			ui.Text(c, s.restoreErr).FontSize(12).TextColor(t.Danger)
-		case s.restored != "":
-			ui.Text(c, s.restored).FontSize(12).TextColor(t.Success)
-		case s.launched != "":
-			ui.Text(c, s.launched).FontSize(12).TextColor(t.Success)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		// Switch first and its caption after it, as the settings page's
+		// switches do: the caption is plain text beside the control.
+		ui.Switch(c, &enabled).
+			Label("启用模组").
+			Tooltip("开：游戏加载模组。关：游戏不加载任何模组，从 Steam 启动也一样，直到再打开。").
+			Disabled(busy || s.modsSwitching).
+			OnChange(func() { a.setModsEnabled(enabled) })
+		ui.Text(c, "启用模组")
+		// The one thing the page is for, drawn as the primary action so it
+		// reads as such beside the switch.
+		ui.PrimaryButton(c, "启动游戏").
+			Tooltip(launchTip).
+			Disabled(busy).
+			OnClick(func() { a.launch() })
+		if s.launching || s.modsSwitching {
+			ui.Spinner(c)
 		}
 	})
 }

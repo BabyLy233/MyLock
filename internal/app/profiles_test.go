@@ -460,9 +460,7 @@ func TestTheModsPageShowsTheProfileAndOpensTheManager(t *testing.T) {
 	if !tt.HasText("配置档：默认配置") {
 		t.Errorf("the mods page does not name the profile in use: %q", tt.Texts())
 	}
-	if err := tt.Click("配置档管理"); err != nil {
-		t.Fatal(err)
-	}
+	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
 	tt.Frame()
 	for _, want := range []string{"默认配置", "测试服", "新建配置档", "从目录同步"} {
 		if !tt.HasText(want) {
@@ -478,7 +476,7 @@ func TestTheModsPageKeepsItsHeaderAtTheTop(t *testing.T) {
 	a, install, def, _ := profileApp(t)
 	tt := show(t, a, install, def)
 
-	control, ok := tt.Find("配置档管理")
+	control, ok := tt.Find("配置档：默认配置")
 	if !ok {
 		t.Fatal("the mods page does not show the profile control")
 	}
@@ -499,9 +497,7 @@ func TestTheManagerCreatesAProfile(t *testing.T) {
 	a, install, def, _ := profileApp(t)
 	tt := show(t, a, install, def)
 
-	if err := tt.Click("配置档管理"); err != nil {
-		t.Fatal(err)
-	}
+	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
 	tt.Frame()
 	if err := tt.Click("新建配置档"); err != nil {
 		t.Fatal(err)
@@ -532,9 +528,7 @@ func TestDeletingAProfileAsksFirst(t *testing.T) {
 	a.profiles = []config.Profile{{Folder: folder, Name: "测试服"}}
 	tt := show(t, a, install, def)
 
-	if err := tt.Click("配置档管理"); err != nil {
-		t.Fatal(err)
-	}
+	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
 	tt.Frame()
 	if err := tt.Click("删除"); err != nil {
 		t.Fatal(err)

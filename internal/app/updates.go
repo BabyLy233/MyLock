@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -367,17 +369,54 @@ type updateFilesState struct {
 	files  []gb.File
 	picked map[int]bool
 	err    string
+	// info is what the library knows about the mod, which says which files
+	// were installed and when.
+	info config.ModInfo
+	// latest is when the author last changed the mod -- the page's own date or
+	// the newest file it offers, whichever is later -- and installed is when
+	// this machine got it, zero when that is not known.
+	latest    time.Time
+	installed time.Time
+	// replaced reports that a file the user installed is no longer offered,
+	// which is what an author replacing it looks like.
+	replaced bool
 }
 
 func (a *app) updateFilesState() updateFilesState {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return updateFilesState{
+	state := updateFilesState{
 		ask:    a.updateAsk,
 		files:  slices.Clone(a.updateOffered),
 		picked: maps.Clone(a.updatePicked),
 		err:    a.updateErr,
 	}
+	if state.ask == "" {
+		return state
+	}
+	info := a.library[state.ask]
+	snapshot := a.updates[state.ask]
+	state.info = info
+	state.installed = info.Installed
+	state.latest = latestUpload(snapshot)
+	if len(info.FileIDs) > 0 {
+		offered := offeredFiles(snapshot.Files)
+		state.replaced = slices.ContainsFunc(info.FileIDs, func(id int) bool {
+			return !slices.ContainsFunc(offered, func(file gb.File) bool { return file.ID == id })
+		})
+	}
+	return state
+}
+
+// latestUpload is when an author last touched a submission: the page's own
+// modification date, or the newest file the page offers, whichever is later.
+// It is the same date updateFor judges a mod by.
+func latestUpload(snapshot gb.UpdateSnapshot) time.Time {
+	latest := snapshot.Updated
+	if newest, ok := newestOffered(snapshot.Files); ok && newest.Added.After(latest) {
+		latest = newest.Added
+	}
+	return latest
 }
 
 // openUpdateFiles asks which of a mod's files its update should fetch. The
@@ -488,12 +527,30 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 		ui.Column(c).Width(460).Gap(10).Children(func() {
 			ui.Text(c, "选择更新文件").FontSize(18).Bold()
 			ui.Text(c, name+"（#"+state.ask+"）").FontSize(12).TextColor(t.TextMuted)
+			// When the author last changed it, and when this machine got it:
+			// the two dates that say whether what is installed is old.
+			ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+				if !state.latest.IsZero() {
+					ui.Text(c, "作者最近更新："+state.latest.Format(updateDateLayout)).
+						FontSize(12).TextColor(t.TextMuted)
+				}
+				if !state.installed.IsZero() {
+					ui.Text(c, "本机安装于："+state.installed.Format(updateDateLayout)).
+						FontSize(12).TextColor(t.TextMuted)
+				}
+			})
+			if state.replaced {
+				ui.Text(c, "作者已替换你安装的文件，默认选中最新版本。").
+					FontSize(12).TextColor(t.Warning)
+			}
 			ui.Text(c, "作者提供了多个文件。更新会下载勾选的文件，并用它们替换已安装的文件。").
 				FontSize(12).TextColor(t.TextMuted)
 
 			// A mod can publish more files than fit, so the list scrolls rather
-			// than growing the dialog past the window.
-			height := float32(len(state.files)*46 + 4)
+			// than growing the dialog past the window. Each file takes two
+			// lines: its name and whether it is installed, then what the page
+			// says about it.
+			height := float32(len(state.files)*updateFileRow + 4)
 			if height > 340 {
 				height = 340
 			}
@@ -502,12 +559,21 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 					for _, file := range state.files {
 						file := file
 						picked := state.picked[file.ID]
+						installed := slices.Contains(state.info.FileIDs, file.ID)
 						ui.Column(c).FillWidth().Gap(2).Children(func() {
-							ui.Checkbox(c, &picked, file.Name).
-								OnChange(func() { a.pickUpdateFile(file.ID, picked) })
-							if line := describeFile(file); line != "" {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Checkbox(c, &picked, file.Name).
+									OnChange(func() { a.pickUpdateFile(file.ID, picked) })
+								// Which file the mod was installed from is not
+								// something the page says: it is what the library
+								// recorded at install time.
+								if installed {
+									chip(c, "已安装", toneMuted, "这个文件就是本机安装的那一个。")
+								}
+							})
+							if line := updateFileLine(file); line != "" {
 								ui.Text(c, line).FontSize(11).TextColor(t.TextMuted).
-									MaxLines(1).Ellipsis("…")
+									MaxLines(2).Ellipsis("…")
 							}
 						})
 					}
@@ -529,6 +595,57 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 	if !open {
 		a.closeUpdateFiles()
 	}
+}
+
+// updateDateLayout is how the update dialog writes a date: the day the author
+// uploaded, or the day this machine installed the mod.
+const updateDateLayout = "2006-01-02"
+
+// updateFileRow is the room one file of the update dialog takes: its name with
+// the installed marker, and the line describing it under that.
+const updateFileRow = 60
+
+// updateFileLine is what the update dialog says about one file, in the order a
+// person reading it cares about: when it was uploaded, how big it is, how many
+// times it was taken, the author's note, what the site's scan made of it, and
+// whether it is an older version the author replaced. It is the dialog's own
+// line; the store page's describeFile is shared with the install flow and
+// stays as it is.
+func updateFileLine(file gb.File) string {
+	var parts []string
+	if !file.Added.IsZero() {
+		parts = append(parts, "上传于 "+file.Added.Format(updateDateLayout))
+	}
+	if file.Size > 0 {
+		parts = append(parts, humanSize(file.Size))
+	}
+	if file.Downloads > 0 {
+		parts = append(parts, fmt.Sprintf("%s 次下载", groupedCount(file.Downloads)))
+	}
+	if file.Description != "" {
+		parts = append(parts, file.Description)
+	}
+	if file.Scan != "" && !strings.EqualFold(file.Scan, "clean") {
+		parts = append(parts, "扫描结果 "+file.Scan)
+	}
+	if file.Archived {
+		parts = append(parts, "旧版本")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// groupedCount writes a count with its thousands grouped, as a download count
+// reads: 1234 is "1,234", which is easier to size up than the bare digits.
+func groupedCount(n int) string {
+	digits := strconv.Itoa(n)
+	var out strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			out.WriteByte(',')
+		}
+		out.WriteRune(digit)
+	}
+	return out.String()
 }
 
 // runUpdate is the update itself: fetch the mod's page again, match the files
@@ -701,31 +818,30 @@ func updateCount(mods []addons.Mod, infos map[string]config.ModInfo, snapshots m
 	return n
 }
 
-// updatePanel says what the check found and what is updating, above the list.
-// The download's own progress is in the sidebar and the download window, so
-// this only says that there is something to wait for.
-func (a *app) updatePanel(c *ui.Context, ups updatesState, count int, gameRunning bool) {
-	t := c.Theme()
+// What the update check comes to is one of the mods page's status chips
+// (modsStatusChips), so it is not drawn here as a panel of its own: the bar
+// stays one line and the list does not move as a check starts or finishes.
+
+// updateBadgeText is a card's update badge: what is happening to it, and when
+// the version it offers was published. The year is left out while it is the
+// current one, which keeps the badge short enough for a card's width.
+func updateBadgeText(work modWork) string {
 	switch {
-	case ups.checking:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, "正在检查更新…").FontSize(12).TextColor(t.TextMuted)
-		})
-	case ups.checkErr != "":
-		ui.Text(c, "检查更新失败："+ups.checkErr).FontSize(12).TextColor(t.Danger)
-	case count > 0:
-		ui.Text(c, fmt.Sprintf("有 %d 个模组可以更新。", count)).FontSize(12).TextColor(t.Accent)
-	case !ups.checkedAt.IsZero():
-		ui.Text(c, "所有模组都是最新的。").FontSize(12).TextColor(t.TextMuted)
+	case work.paused:
+		return "已暂停"
+	case work.update.When.IsZero():
+		return "可更新"
 	}
-	if active := a.transfers.activeOfKind(transferUpdate); active > 0 {
-		ui.Text(c, fmt.Sprintf("正在更新 %d 个模组，进度可以在左侧「下载」里看。", active)).
-			FontSize(12).TextColor(t.TextMuted)
+	return "可更新 · " + shortDate(work.update.When)
+}
+
+// shortDate writes a date without its year while the date is in the current
+// one, as a date a reader already knows the year of.
+func shortDate(when time.Time) string {
+	if when.Year() == time.Now().Year() {
+		return when.Format("01-02")
 	}
-	if gameRunning && count > 0 {
-		ui.Text(c, "游戏正在运行，先退出游戏再更新模组。").FontSize(12).TextColor(t.Danger)
-	}
+	return when.Format(updateDateLayout)
 }
 
 // updateLine is what a card says about an update: when it was published, or

@@ -240,7 +240,7 @@ func TestModsPageMarksAModWithAnUpdate(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 
-	for _, want := range []string{"Yamato skin", "有新版本", "有 1 个模组可以更新。", "更新"} {
+	for _, want := range []string{"Yamato skin", "有新版本", "有 1 个模组可以更新", "更新"} {
 		if !tt.HasText(want) {
 			t.Errorf("the mods page does not show %q: %q", want, tt.Texts())
 		}
@@ -365,9 +365,7 @@ func TestCheckingUpdatesMarksANewVersion(t *testing.T) {
 	a.catalogue.LegacyBase = srv.URL + "/"
 
 	tt := ui.NewTester(a.view, 1280, 800)
-	if err := tt.Click("检查更新"); err != nil {
-		t.Fatal(err)
-	}
+	chooseMenu(t, tt, "更多模组操作", "检查更新")
 	waitFor(t, "the update check to finish", func() bool {
 		state := a.updateState()
 		return !state.checking && !state.checkedAt.IsZero()
@@ -380,7 +378,7 @@ func TestCheckingUpdatesMarksANewVersion(t *testing.T) {
 	if !tt.HasText("有新版本") {
 		t.Errorf("the mods page does not mark the update: %q", tt.Texts())
 	}
-	if !tt.HasText("有 1 个模组可以更新。") {
+	if !tt.HasText("有 1 个模组可以更新") {
 		t.Errorf("the mods page does not count the update: %q", tt.Texts())
 	}
 }
@@ -410,16 +408,14 @@ func TestCheckingUpdatesSaysEverythingIsCurrent(t *testing.T) {
 	a.catalogue.LegacyBase = srv.URL + "/"
 
 	tt := ui.NewTester(a.view, 1280, 800)
-	if err := tt.Click("检查更新"); err != nil {
-		t.Fatal(err)
-	}
+	chooseMenu(t, tt, "更多模组操作", "检查更新")
 	waitFor(t, "the update check to finish", func() bool {
 		state := a.updateState()
 		return !state.checking && !state.checkedAt.IsZero()
 	})
 	tt.Frame()
 
-	if !tt.HasText("所有模组都是最新的。") {
+	if !tt.HasText("所有模组都是最新的") {
 		t.Errorf("the mods page does not say the mods are current: %q", tt.Texts())
 	}
 }

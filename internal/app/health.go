@@ -1249,6 +1249,25 @@ func healthStatusLine(health modhealth.Health) (string, string) {
 	return "", "muted"
 }
 
+// healthStampLabel is the few words a card has room for where the whole
+// sentence would take a line: the status alone, with the categories and the
+// checks that were left out in healthLine, which becomes the badge's tooltip.
+func healthStampLabel(health modhealth.Health) (string, string) {
+	line, tone := healthStatusLine(health)
+	if i := strings.IndexAny(line, "：:"); i > 0 {
+		line = line[:i]
+	}
+	return line, tone
+}
+
+// healthStamp draws that badge, named for the full sentence so that a screen
+// reader and the pointer both still get what a check found.
+func (a *app) healthStamp(c *ui.Context, health modhealth.Health) {
+	label, tone := healthStampLabel(health)
+	full, _ := healthLine(health)
+	chip(c, label, tone, full)
+}
+
 func healthToneColor(t *ui.Theme, tone string) ui.Color {
 	switch tone {
 	case "accent":

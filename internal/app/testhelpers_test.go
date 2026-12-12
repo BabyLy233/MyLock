@@ -174,6 +174,20 @@ func addMod(t *testing.T, p addons.Profile, id, original string) {
 	}
 }
 
+// chooseMenu clicks the popover button named button and chooses the item from
+// the menu it opens, as a user does with the mods page's 视图 and 更多 menus.
+func chooseMenu(t *testing.T, tt *ui.Tester, button string, item ...string) {
+	t.Helper()
+	if err := tt.Click(button); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.ChooseMenuItem(item...); err != nil {
+		t.Fatalf("%s > %v: %v", button, item, err)
+	}
+	tt.Frame()
+}
+
 // show points the app at an installation and has it read the profile, which is
 // what finding the game does before the window shows anything.
 func show(t *testing.T, a *app, install *game.Install, p addons.Profile) ui.Tester {

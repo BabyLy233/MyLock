@@ -64,13 +64,10 @@ func TestModsPageShowsTheModsAsAGrid(t *testing.T) {
 	settingsPath(t, a)
 	tt := show(t, a, install, profile)
 
-	if err := tt.Click("网格"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	chooseMenu(t, &tt, "视图设置", "网格")
 
 	if got := a.state().modsLayout; got != modsLayoutGrid {
-		t.Fatalf("the layout is %q after clicking 网格, want %q", got, modsLayoutGrid)
+		t.Fatalf("the layout is %q after choosing 网格, want %q", got, modsLayoutGrid)
 	}
 	if !tt.HasText("商店") {
 		t.Errorf("the grid does not offer the store on a card: %q", tt.Texts())
@@ -261,10 +258,7 @@ func TestModsPageCanOrderByInstallTime(t *testing.T) {
 	}
 	tt := show(t, a, install, profile)
 
-	if err := tt.Click("按安装时间"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	chooseMenu(t, &tt, "视图设置", "按安装时间")
 
 	zulu, ok := tt.Find("zulu")
 	if !ok {

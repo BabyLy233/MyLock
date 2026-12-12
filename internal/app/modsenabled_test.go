@@ -168,7 +168,7 @@ func TestTurningModsOffRollsBackWhenTheWriteFails(t *testing.T) {
 	if a.state().modsToggleErr == "" {
 		t.Errorf("the failed switch says nothing: %+v", a.state())
 	}
-	if !tt.HasText(a.state().modsToggleErr) {
+	if !tt.HasText(chipLabel(a.state().modsToggleErr)) {
 		t.Errorf("the page does not show why the switch did not move: %q", tt.Texts())
 	}
 	cfg, err := config.Load(a.configPath)

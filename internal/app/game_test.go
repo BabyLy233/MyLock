@@ -20,7 +20,7 @@ func TestTheModsPageStopsSwitchingWhileTheGameRuns(t *testing.T) {
 
 	a.observeGame(true)
 	tt.Frame()
-	if !tt.HasText("游戏正在运行，先退出游戏再装卸模组。") {
+	if !tt.HasText("游戏正在运行，先退出游戏再装卸模组") {
 		t.Errorf("the page does not say why the mods are left alone: %q", tt.Texts())
 	}
 
@@ -69,7 +69,7 @@ func TestTheLaunchNoticeGoesAwayWhenTheGameCloses(t *testing.T) {
 	install, profile := fakeGame(t)
 	a.launched = "游戏已交给 Steam 启动。"
 	tt := show(t, a, install, profile)
-	if !tt.HasText("游戏已交给 Steam 启动。") {
+	if !tt.HasText("游戏已交给 Steam 启动") {
 		t.Fatalf("the notice is not up to begin with: %q", tt.Texts())
 	}
 
