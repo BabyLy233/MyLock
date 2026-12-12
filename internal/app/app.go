@@ -856,7 +856,11 @@ func (a *app) modRow(c *ui.Context, r ui.ListRow, mod addons.Mod, info config.Mo
 					FontSize(12).TextColor(t.Danger)
 			}
 		})
-		ui.Row(c).Shrink(0).Gap(10).AlignItems(ui.Center).Children(func() {
+		// Wrapping rather than shrinking to nothing: at a narrow window the
+		// text column can give up its width, but this cluster's six controls
+		// cannot, so they take a second line under it instead of running past
+		// the row's right edge.
+		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 			if work.hasUpdate {
 				ui.Button(c, "更新").
 					Label("更新 " + mod.ID).
@@ -914,8 +918,15 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 // takes. Cards share the width the window leaves, so a wider window fits more
 // of them rather than making each one wider; the height leaves room for the
 // picture, five lines of text and the actions under them.
+//
+// The width is set by the card's action row at its widest: switch, 更新,
+// 商店 and 更多 measure 36+4+58+4+58+4+74 = 238 DIPs together (measured with
+// the test renderer), plus the card's 10px padding each side — 258 before any
+// headroom for a wider system font, hence 268. Below that the last button
+// spills past the card's right edge at every window size, maximized included,
+// because widening the window adds columns instead of widening cards.
 const (
-	modCardMinWidth = 240
+	modCardMinWidth = 268
 	modCardHeight   = 300
 )
 
