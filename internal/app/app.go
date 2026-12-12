@@ -65,6 +65,30 @@ type app struct {
 	// deleteAsk is the mod the confirmation dialog is open for, empty when it
 	// is closed. Only the main thread touches it.
 	deleteAsk string
+	// modsSelected is the set of mods the user has checked on the mods page
+	// for a batch switch, keyed by mod id. It lives here rather than in the
+	// view so that a rebuild -- and switching between the list and the grid --
+	// keeps it. Guarded by mu like the rest of the published state, because a
+	// batch result publishes a fresh list that stale ids are pruned against.
+	modsSelected map[string]bool
+	// bulkConflict is why the last batch enable was turned away: the same-hero
+	// skins it would have left enabled at once, spelled out for the dialog.
+	// Empty when nothing is waiting. Guarded by mu, because the batch runs on
+	// a goroutine and publishes it back.
+	bulkConflict string
+	// modsSelecting is whether the mods page is in selection mode: while it
+	// is, a mod's own controls stand down and clicking anywhere on its row or
+	// card toggles its checkbox instead. Only the main thread touches it.
+	modsSelecting bool
+	// modsQuery is the mods page's local search text, and modsQueryHandle is
+	// its focus binding, so Ctrl+A and Escape can tell a keystroke meant for
+	// the search box from one meant for the page. Both are main-thread only;
+	// the query is not remembered between runs.
+	modsQuery       string
+	modsQueryHandle ui.Handle
+	// disableAllAsk is whether the confirmation for turning every enabled mod
+	// off is open. Only the main thread touches it.
+	disableAllAsk bool
 	// heroAsk is the mod whose hero the assignment dialog is open for, empty
 	// when it is closed, and heroChoice is the option the dialog shows as
 	// chosen. Only the main thread touches them.
@@ -150,6 +174,10 @@ type app struct {
 	// modsSort is the order the mods page shows the installed mods in: "name"
 	// or "installed". It is kept in config.json beside the layout.
 	modsSort string
+	// modsEnabledOnly narrows the mods page to the mods the game is loading.
+	// It is kept in config.json beside the layout; a file without the field
+	// reads back as showing everything, which is the first run's state.
+	modsEnabledOnly bool
 	// fileservers is the GameBanana download servers last read, with the ones
 	// that are up first. fileserversBusy and fileserversErr are the state of
 	// the read, and fileserversTried says one has been started, so that the
@@ -352,6 +380,10 @@ type state struct {
 	// "name" or "installed", which its segmented control shows as the chosen
 	// segment.
 	modsSort string
+	// modsEnabledOnly narrows the mods page to enabled mods.
+	modsEnabledOnly bool
+	// modsSelecting is whether the mods page is in selection mode.
+	modsSelecting bool
 	// fileservers are the download servers last read, the preference downloads
 	// use, the last latency measured to each server, and whether a read or a
 	// measurement is running.
@@ -615,11 +647,31 @@ func (a *app) modsPage(c *ui.Context) {
 	// order: an order that changes with a switch is one a click can land in
 	// the wrong row of.
 	list := sortedMods(mods.list, infos, s.modsSort)
+	// The filter narrows only what is shown. The health and update checks
+	// above already read the whole profile, and the selection keeps ids the
+	// filter hides, so neither is disturbed by searching.
+	filtered := a.filterMods(list, infos)
 	ups := a.updateState()
 	updates := updateCount(mods.list, infos, ups.snapshots)
 	active := a.transfers.activeByMod()
 
 	a.deleteDialog(c)
+	a.bulkConflictDialog(c)
+	a.disableAllDialog(c)
+	// Ctrl+A checks everything showing and Escape leaves selection mode. The
+	// search box keeps both keys while it has the focus, so typing in it is
+	// never mistaken for a page shortcut.
+	searchFocused := a.modsQueryHandle.Focused(c)
+	c.OnWindowShortcut(ui.Cmd, ui.KeyA, func() {
+		if !searchFocused {
+			a.selectAllVisible(filtered)
+		}
+	})
+	c.OnWindowShortcut(0, ui.KeyEscape, func() {
+		if !searchFocused && a.modsSelecting {
+			a.exitSelectionMode()
+		}
+	})
 	a.profilesDialog(c)
 	a.newProfileDialog(c)
 	a.profileDeleteDialog(c)
@@ -658,10 +710,83 @@ func (a *app) modsPage(c *ui.Context) {
 				Disabled(s.install == nil || s.looking).
 				OnClick(a.openProfiles)
 		})
+		// The local filter and the way into selection mode, on their own row
+		// under the title row so neither squeezes the segmented controls.
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.TextInput(c, &a.modsQuery).
+				Width(260).
+				Placeholder("搜索模组（名称 / 作者 / 角色）…").
+				Label("搜索模组").
+				Bind(&a.modsQueryHandle)
+			onlyEnabled := s.modsEnabledOnly
+			ui.Checkbox(c, &onlyEnabled, "只看已启用").
+				Label("只看已启用模组").
+				OnChange(func() { a.setModsEnabledOnly(onlyEnabled) })
+			selectLabel := "选择"
+			if a.modsSelecting {
+				selectLabel = "退出选择"
+			}
+			ui.Button(c, selectLabel).
+				Label("选择模组").
+				Tooltip("进入选择模式：点卡片任意位置即可勾选，Ctrl+A 全选当前显示，Esc 退出。").
+				Disabled(s.install == nil || s.looking || len(mods.list) == 0).
+				OnClick(func() {
+					if a.modsSelecting {
+						a.exitSelectionMode()
+					} else {
+						a.modsSelecting = true
+					}
+				})
+		})
 		// Above the list rather than below it: starting the game is what the
 		// page is for, and it is the one thing here that is about the game
 		// rather than about one of the mods.
 		a.launchRow(c, s)
+		// The batch bar follows the selection: with nothing checked (and
+		// nothing on) it takes no room. In selection mode it is the way out
+		// of the mode as well as the batch; outside it, the checkboxes alone
+		// drive it. 全部停用 stands beside 停用所选 and is shown whenever
+		// something is on; there is no 全部启用, which would light several
+		// skins of one hero at once.
+		{
+			selected := a.selectedMods()
+			enabled := enabledCount(mods.list)
+			if len(selected) > 0 || enabled > 0 {
+				busy := mods.reading || s.gameRunning || s.install == nil || s.looking
+				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+					if len(selected) > 0 {
+						ui.Text(c, fmt.Sprintf("已选 %d 个", len(selected))).
+							FontSize(12).TextColor(t.TextMuted)
+						enableLabel := "启用所选"
+						disableLabel := "停用所选"
+						if a.modsSelecting {
+							enableLabel = "启用"
+							disableLabel = "停用"
+						}
+						ui.Button(c, enableLabel).
+							Label("启用所选模组").
+							Disabled(busy).
+							OnClick(func() { a.setEnabledMany(selected, true) })
+						ui.Button(c, disableLabel).
+							Label("停用所选模组").
+							Disabled(busy).
+							OnClick(func() { a.setEnabledMany(selected, false) })
+					}
+					if enabled > 0 {
+						ui.Button(c, "全部停用").
+							Label("全部停用模组").
+							Tooltip(fmt.Sprintf("停用全部 %d 个已启用的模组。", enabled)).
+							Disabled(busy).
+							OnClick(func() { a.disableAllAsk = true })
+					}
+					if a.modsSelecting {
+						ui.Button(c, "取消").
+							Label("取消选择").
+							OnClick(a.exitSelectionMode)
+					}
+				})
+			}
+		}
 		a.updatePanel(c, ups, updates, s.gameRunning)
 		switch {
 		case s.install == nil:
@@ -681,6 +806,13 @@ func (a *app) modsPage(c *ui.Context) {
 			return
 		}
 
+		// A filter that hides everything says so rather than leaving a blank
+		// page: the mods are still there, and the checks still ran on them.
+		if len(filtered) == 0 && len(mods.list) > 0 {
+			ui.Text(c, "没有符合条件的模组，换个搜索词或关掉「只看已启用」试试。").
+				TextColor(t.TextMuted)
+			return
+		}
 		// The directory itself, with the way to see it on disk: the manifest and
 		// the disabled mods' files are in it, which is what a user looking at
 		// either wants to open.
@@ -717,10 +849,10 @@ func (a *app) modsPage(c *ui.Context) {
 		if s.modsLayout == modsLayoutGrid {
 			// The grid is keyed by mod id as well, so a mod changing place
 			// keeps its cell instead of becoming whatever moved into it.
-			a.modsGrid.Key = func(i int) any { return list[i].ID }
-			ui.GridView(c, &a.modsGrid, len(list), modCardMinWidth, modCardHeight,
+			a.modsGrid.Key = func(i int) any { return filtered[i].ID }
+			ui.GridView(c, &a.modsGrid, len(filtered), modCardMinWidth, modCardHeight,
 				func(i int) {
-					mod := list[i]
+					mod := filtered[i]
 					info := infos[mod.ID]
 					work := a.modWorkFor(mod, info, ups.snapshots, active)
 					healthEntry, hasHealth := health.byID[mod.ID]
@@ -732,12 +864,12 @@ func (a *app) modsPage(c *ui.Context) {
 		// that changes place -- because the order was switched, or because the
 		// library learned its name -- takes its focus and its place in the
 		// scroll with it instead of handing them to whatever moved up.
-		ui.List(c, &a.list, len(list)).
-			ItemKey(func(i int) any { return list[i].ID }).
+		ui.List(c, &a.list, len(filtered)).
+			ItemKey(func(i int) any { return filtered[i].ID }).
 			Fill().
 			Gap(8).
 			Rows(func(r ui.ListRow) {
-				mod := list[r.Index]
+				mod := filtered[r.Index]
 				info := infos[mod.ID]
 				work := a.modWorkFor(mod, info, ups.snapshots, active)
 				healthEntry, hasHealth := health.byID[mod.ID]
@@ -810,93 +942,106 @@ func (a *app) modRow(c *ui.Context, r ui.ListRow, mod addons.Mod, info config.Mo
 	// it, which is why the value is read there and not here.
 	enabled := mod.Enabled
 	name := modName(mod.ID, info)
+	// In selection mode the row itself is the checkbox's hot area: its own
+	// controls stand down (disabled, and ignoring input so a click reaches
+	// the row's toggle instead of dying on a disabled button), and one rule
+	// holds everywhere -- a click anywhere on the row toggles the check.
+	selecting := a.modsSelecting
+	controlsOff := reading || selecting
 
 	ui.Row(c).Fill().Padding(10).Gap(14).AlignItems(ui.Center).
-		Background(t.Surface).Radius(8).Children(func() {
-		// A picture that has not arrived yet is nothing at all: the card is
-		// drawn without it, and the window is redrawn when it comes.
-		ui.Row(c).Width(float32(modPicture.W)).Height(float32(modPicture.H)).
-			Shrink(0).Background(t.Background).Radius(6).Clip().
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			if bitmap := a.thumbnails.get(info.Thumb, modPicture, a.invalidate); bitmap != nil {
-				ui.Image(c, bitmap).Fit(ui.Cover).Fill()
-			} else if info.Thumb == "" {
-				ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
+		Background(t.Surface).Radius(8).
+		OnClick(func() {
+			if selecting && !reading {
+				a.toggleModSelected(mod.ID)
 			}
-		})
-		// Growing rather than filling: Fill is the parent's whole width, which
-		// a long name would push the actions past, while Grow is the room left
-		// once they are placed, and the text ellipsizes inside it.
-		ui.Column(c).Grow(1).Gap(3).Children(func() {
-			ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
-			// The id stays on the card: it is what the manifest and the
-			// site's address are keyed by, and what an unnamed mod is.
-			ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
-				MaxLines(1).Ellipsis("…")
-			ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).TextColor(t.TextMuted)
-			ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted)
-			if hasHealth {
-				line, tone := healthLine(health)
-				ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone))
-			}
-			if work.hasUpdate {
-				color := t.Accent
-				if work.updating {
-					color = t.TextMuted
+		}).
+		Children(func() {
+			a.modSelectCheckbox(c, mod, info, reading)
+			// A picture that has not arrived yet is nothing at all: the card is
+			// drawn without it, and the window is redrawn when it comes.
+			ui.Row(c).Width(float32(modPicture.W)).Height(float32(modPicture.H)).
+				Shrink(0).Background(t.Background).Radius(6).Clip().
+				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				if bitmap := a.thumbnails.get(info.Thumb, modPicture, a.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+				} else if info.Thumb == "" {
+					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
 				}
-				ui.Text(c, updateLine(work.update, work.updating, work.paused)).
-					FontSize(12).TextColor(color)
-			}
-			if work.updateErr != "" {
-				ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
-					MaxLines(2).Ellipsis("…")
-			}
-			if len(mod.Missing) > 0 {
-				ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
-					FontSize(12).TextColor(t.Danger)
-			}
+			})
+			// Growing rather than filling: Fill is the parent's whole width, which
+			// a long name would push the actions past, while Grow is the room left
+			// once they are placed, and the text ellipsizes inside it.
+			ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
+				// The id stays on the card: it is what the manifest and the
+				// site's address are keyed by, and what an unnamed mod is.
+				ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
+					MaxLines(1).Ellipsis("…")
+				ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted)
+				if hasHealth {
+					line, tone := healthLine(health)
+					ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone))
+				}
+				if work.hasUpdate {
+					color := t.Accent
+					if work.updating {
+						color = t.TextMuted
+					}
+					ui.Text(c, updateLine(work.update, work.updating, work.paused)).
+						FontSize(12).TextColor(color)
+				}
+				if work.updateErr != "" {
+					ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
+						MaxLines(2).Ellipsis("…")
+				}
+				if len(mod.Missing) > 0 {
+					ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
+						FontSize(12).TextColor(t.Danger)
+				}
+			})
+			// Wrapping rather than shrinking to nothing: at a narrow window the
+			// text column can give up its width, but this cluster's six controls
+			// cannot, so they take a second line under it instead of running past
+			// the row's right edge.
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().IgnoreInput(selecting).Children(func() {
+				if work.hasUpdate {
+					ui.Button(c, "更新").
+						Label("更新 " + mod.ID).
+						Disabled(controlsOff || work.updating).
+						OnClick(func() { a.updateMod(mod.ID) })
+				}
+				// A mod can ship several files and the game need not load them
+				// all: this is where one variant is turned off without turning the
+				// whole mod off.
+				ui.Button(c, "文件选择").
+					Label("选择 " + mod.ID + " 的文件").
+					Disabled(controlsOff).
+					OnClick(func() { a.openFiles(mod.ID) })
+				ui.Button(c, "角色分类").
+					Label("指定 " + mod.ID + " 的角色").
+					Disabled(controlsOff).
+					OnClick(func() { a.openHeroDialog(mod.ID) })
+				a.storeButton(c, mod, info, name)
+				ui.Switch(c, &enabled).
+					// The switch shows no text of its own, so it is named for
+					// assistive technology rather than left as an unnamed
+					// control.
+					Label("启用 " + mod.ID).
+					Disabled(controlsOff).
+					OnChange(func() {
+						a.setEnabled(mod.ID, enabled)
+					})
+				// The id is in the label as well as the name, because a row's
+				// button reads just 删除 and the dialog has to say which mod it
+				// will take.
+				ui.Button(c, "删除").
+					Label("删除 " + mod.ID).
+					Disabled(controlsOff).
+					OnClick(func() { a.deleteAsk = mod.ID })
+			})
 		})
-		// Wrapping rather than shrinking to nothing: at a narrow window the
-		// text column can give up its width, but this cluster's six controls
-		// cannot, so they take a second line under it instead of running past
-		// the row's right edge.
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-			if work.hasUpdate {
-				ui.Button(c, "更新").
-					Label("更新 " + mod.ID).
-					Disabled(reading || work.updating).
-					OnClick(func() { a.updateMod(mod.ID) })
-			}
-			// A mod can ship several files and the game need not load them
-			// all: this is where one variant is turned off without turning the
-			// whole mod off.
-			ui.Button(c, "文件选择").
-				Label("选择 " + mod.ID + " 的文件").
-				Disabled(reading).
-				OnClick(func() { a.openFiles(mod.ID) })
-			ui.Button(c, "角色分类").
-				Label("指定 " + mod.ID + " 的角色").
-				Disabled(reading).
-				OnClick(func() { a.openHeroDialog(mod.ID) })
-			a.storeButton(c, mod, info, name)
-			ui.Switch(c, &enabled).
-				// The switch shows no text of its own, so it is named for
-				// assistive technology rather than left as an unnamed
-				// control.
-				Label("启用 " + mod.ID).
-				Disabled(reading).
-				OnChange(func() {
-					a.setEnabled(mod.ID, enabled)
-				})
-			// The id is in the label as well as the name, because a row's
-			// button reads just 删除 and the dialog has to say which mod it
-			// will take.
-			ui.Button(c, "删除").
-				Label("删除 " + mod.ID).
-				Disabled(reading).
-				OnClick(func() { a.deleteAsk = mod.ID })
-		})
-	})
 }
 
 // storeButton opens an installed mod's own page in the store, where its
@@ -922,9 +1067,11 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 // The width is set by the card's action row at its widest: switch, 更新,
 // 商店 and 更多 measure 36+4+58+4+58+4+74 = 238 DIPs together (measured with
 // the test renderer), plus the card's 10px padding each side — 258 before any
-// headroom for a wider system font, hence 268. Below that the last button
-// spills past the card's right edge at every window size, maximized included,
-// because widening the window adds columns instead of widening cards.
+// headroom for a wider system font, hence 268. (The selection checkbox sits
+// on the cover's corner, outside this row, so it costs the row nothing.)
+// Below that the last button spills past the card's right edge at every
+// window size, maximized included, because widening the window adds columns
+// instead of widening cards.
 const (
 	modCardMinWidth = 268
 	modCardHeight   = 300
@@ -943,73 +1090,91 @@ func (a *app) modCard(c *ui.Context, mod addons.Mod, info config.ModInfo,
 	t := c.Theme()
 	enabled := mod.Enabled
 	name := modName(mod.ID, info)
+	// The same selection rule as the list row: in selection mode the whole
+	// card toggles its check, and its own controls stand down.
+	selecting := a.modsSelecting
+	controlsOff := reading || selecting
 
 	ui.Column(c).Fill().Padding(10).Gap(4).
-		Background(t.Surface).Radius(8).Children(func() {
-		ui.Row(c).WidthPercent(100).Height(float32(modCardPicture.H)).
-			Background(t.Background).Radius(6).Clip().
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			if bitmap := a.thumbnails.get(info.Thumb, modCardPicture, a.invalidate); bitmap != nil {
-				ui.Image(c, bitmap).Fit(ui.Cover).Fill()
-			} else if info.Thumb == "" {
-				ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
+		Background(t.Surface).Radius(8).
+		OnClick(func() {
+			if selecting && !reading {
+				a.toggleModSelected(mod.ID)
 			}
-		})
-		ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
-		ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
-			MaxLines(1).Ellipsis("…")
-		ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).
-			TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
-		ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted).
-			MaxLines(1).Ellipsis("…")
-		if hasHealth {
-			line, tone := healthLine(health)
-			ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone)).
+		}).
+		Children(func() {
+			ui.Row(c).WidthPercent(100).Height(float32(modCardPicture.H)).
+				Background(t.Background).Radius(6).Clip().
+				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				if bitmap := a.thumbnails.get(info.Thumb, modCardPicture, a.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+				} else if info.Thumb == "" {
+					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
+				}
+				// The checkbox lives on the cover's top-right corner, inside the
+				// picture's clipped box, so the action row below keeps its width
+				// for the switch and buttons. It is always there -- small, and
+				// clear of the thumbnail's subject in practice -- rather than
+				// appearing on hover and moving the target it asks to be hit.
+				ui.Box(c).Absolute().Top(4).Right(4).Children(func() {
+					a.modSelectCheckbox(c, mod, info, reading)
+				})
+			})
+			ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
+			ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
 				MaxLines(1).Ellipsis("…")
-		}
-		// One line of state at most: the card has a fixed height, and an
-		// update that failed is the thing the user has to act on.
-		switch {
-		case work.updateErr != "":
-			ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
+			ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).
+				TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+			ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted).
 				MaxLines(1).Ellipsis("…")
-		case work.hasUpdate:
-			color := t.Accent
-			if work.updating {
-				color = t.TextMuted
+			if hasHealth {
+				line, tone := healthLine(health)
+				ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone)).
+					MaxLines(1).Ellipsis("…")
 			}
-			ui.Text(c, updateLine(work.update, work.updating, work.paused)).
-				FontSize(12).TextColor(color).MaxLines(1).Ellipsis("…")
-		case len(mod.Missing) > 0:
-			ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
-				FontSize(12).TextColor(t.Danger).MaxLines(1).Ellipsis("…")
-		}
-		ui.Spacer(c)
-		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Switch(c, &enabled).
-				Label("启用 " + mod.ID).
-				Disabled(reading).
-				OnChange(func() { a.setEnabled(mod.ID, enabled) })
-			if work.hasUpdate {
-				ui.Button(c, "更新").
-					Label("更新 " + mod.ID).
-					Disabled(reading || work.updating).
-					OnClick(func() { a.updateMod(mod.ID) })
+			// One line of state at most: the card has a fixed height, and an
+			// update that failed is the thing the user has to act on.
+			switch {
+			case work.updateErr != "":
+				ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
+					MaxLines(1).Ellipsis("…")
+			case work.hasUpdate:
+				color := t.Accent
+				if work.updating {
+					color = t.TextMuted
+				}
+				ui.Text(c, updateLine(work.update, work.updating, work.paused)).
+					FontSize(12).TextColor(color).MaxLines(1).Ellipsis("…")
+			case len(mod.Missing) > 0:
+				ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
+					FontSize(12).TextColor(t.Danger).MaxLines(1).Ellipsis("…")
 			}
-			a.storeButton(c, mod, info, name)
-			ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
-				if m.Item("文件选择").Chosen() {
-					a.openFiles(mod.ID)
+			ui.Spacer(c)
+			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).IgnoreInput(selecting).Children(func() {
+				ui.Switch(c, &enabled).
+					Label("启用 " + mod.ID).
+					Disabled(controlsOff).
+					OnChange(func() { a.setEnabled(mod.ID, enabled) })
+				if work.hasUpdate {
+					ui.Button(c, "更新").
+						Label("更新 " + mod.ID).
+						Disabled(controlsOff || work.updating).
+						OnClick(func() { a.updateMod(mod.ID) })
 				}
-				if m.Item("角色分类").Chosen() {
-					a.openHeroDialog(mod.ID)
-				}
-				if m.Item("删除").Danger().Chosen() {
-					a.deleteAsk = mod.ID
-				}
-			}).Label("更多操作 " + name).Disabled(reading)
+				a.storeButton(c, mod, info, name)
+				ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
+					if m.Item("文件选择").Chosen() {
+						a.openFiles(mod.ID)
+					}
+					if m.Item("角色分类").Chosen() {
+						a.openHeroDialog(mod.ID)
+					}
+					if m.Item("删除").Danger().Chosen() {
+						a.deleteAsk = mod.ID
+					}
+				}).Label("更多操作 " + name).Disabled(controlsOff)
+			})
 		})
-	})
 }
 
 // deleteDialog asks before a mod is deleted, which takes its files with it and
@@ -1051,6 +1216,274 @@ func modSummary(mod addons.Mod) string {
 		return fmt.Sprintf("%s · pak%02d · 分片 %d", files, mod.Pak, mod.Shard)
 	default:
 		return fmt.Sprintf("%s · 分片 %d", files, mod.Shard)
+	}
+}
+
+// selectedMods returns the ids the user has checked on the mods page, in the
+// order the profile lists them, so a batch does not follow the order the
+// checkboxes happened to be clicked in. Ids the profile no longer holds are
+// pruned on the way: a manifest re-read can take a checked mod away.
+func (a *app) selectedMods() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ids := make([]string, 0, len(a.modsSelected))
+	for _, mod := range a.mods {
+		if a.modsSelected[mod.ID] {
+			ids = append(ids, mod.ID)
+		}
+	}
+	// A selected id that is not in the profile at all (deleted, or a profile
+	// switch) must not linger and count toward the next batch.
+	if len(ids) != len(a.modsSelected) {
+		a.modsSelected = make(map[string]bool, len(ids))
+		for _, id := range ids {
+			a.modsSelected[id] = true
+		}
+	}
+	return ids
+}
+
+// modSelected reports whether a mod is checked for a batch switch.
+func (a *app) modSelected(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.modsSelected[id]
+}
+
+// modSelectCheckbox is the unchecked box beside a mod's switch. It carries no
+// visible text -- the row already names the mod -- so it is labeled for
+// assistive technology with the mod's name instead.
+func (a *app) modSelectCheckbox(c *ui.Context, mod addons.Mod, info config.ModInfo, disabled bool) {
+	picked := a.modSelected(mod.ID)
+	ui.Checkbox(c, &picked, "").
+		Label("选择 " + modName(mod.ID, info)).
+		Disabled(disabled).
+		OnChange(func() { a.setModSelected(mod.ID, picked) })
+}
+
+// toggleModSelected flips one mod's checkbox, as a click anywhere on its row
+// or card does while selection mode is on.
+func (a *app) toggleModSelected(id string) {
+	a.setModSelected(id, !a.modSelected(id))
+}
+
+// selectAllVisible checks every mod the current filter leaves showing, and
+// leaves any already-checked but filtered-out mod checked: filtering narrows
+// what is seen, never what was chosen. Ctrl+A outside selection mode enters
+// it first, so the shortcut does the same thing in both states.
+func (a *app) selectAllVisible(visible []addons.Mod) {
+	if !a.modsSelecting {
+		a.modsSelecting = true
+	}
+	a.mu.Lock()
+	if a.modsSelected == nil {
+		a.modsSelected = make(map[string]bool)
+	}
+	for _, mod := range visible {
+		a.modsSelected[mod.ID] = true
+	}
+	a.mu.Unlock()
+}
+
+// exitSelectionMode leaves selection mode and clears the selection with it:
+// the checks were for the batch bar in front of the user, and keeping them
+// checked in the background would surprise the next batch. Main thread only.
+func (a *app) exitSelectionMode() {
+	a.modsSelecting = false
+	a.mu.Lock()
+	a.modsSelected = nil
+	a.mu.Unlock()
+}
+
+// filterMods narrows an ordered list to what the search text and the
+// enabled-only switch leave showing. The search is a plain local substring
+// over the name, author and hero -- the same words the row already shows --
+// and it never reaches the network. Nothing else reads this list: the health
+// and update checks work on the whole profile, selection included.
+func (a *app) filterMods(list []addons.Mod, infos map[string]config.ModInfo) []addons.Mod {
+	query := strings.ToLower(strings.TrimSpace(a.modsQuery))
+	enabledOnly := a.modsEnabledOnly
+	if query == "" && !enabledOnly {
+		return list
+	}
+	out := make([]addons.Mod, 0, len(list))
+	for _, mod := range list {
+		if enabledOnly && !mod.Enabled {
+			continue
+		}
+		if query != "" {
+			info := infos[mod.ID]
+			haystack := strings.ToLower(modName(mod.ID, info) + " " + info.Author + " " + a.heroFor(mod.ID, info))
+			if !strings.Contains(haystack, query) {
+				continue
+			}
+		}
+		out = append(out, mod)
+	}
+	return out
+}
+
+// setModsEnabledOnly records the enabled-only filter and remembers it for the
+// next run, like the layout beside it. Main thread only.
+func (a *app) setModsEnabledOnly(on bool) {
+	a.mu.Lock()
+	if a.modsEnabledOnly == on {
+		a.mu.Unlock()
+		return
+	}
+	a.modsEnabledOnly = on
+	pinned := a.pinned
+	a.mu.Unlock()
+	a.invalidate()
+	go func() {
+		if err := a.saveSettings(pinned); err != nil {
+			log.Printf("saving the mods filter: %v", err)
+		}
+	}()
+}
+
+// disableAllDialog asks before every enabled mod goes off at once. Confirming
+// runs the same batch path as the selection's 停用, over every id the profile
+// currently holds enabled; there is deliberately no 全部启用 counterpart,
+// which would switch several of one hero's skins on together.
+func (a *app) disableAllDialog(c *ui.Context) {
+	if !a.disableAllAsk {
+		return
+	}
+	ids := enabledModIDs(a.installed().list)
+	open := true
+	switch ui.AlertDialog(c, &open, fmt.Sprintf("将停用 %d 个模组？", len(ids)),
+		"全部已启用的模组会停用，文件保留，随时可以再启用。", "取消", "全部停用") {
+	case 0, ui.AlertDismissed:
+		a.disableAllAsk = false
+	case 1:
+		a.disableAllAsk = false
+		a.setEnabledMany(ids, false)
+	}
+}
+
+// enabledModIDs lists the ids the game is loading, in profile order.
+func enabledModIDs(mods []addons.Mod) []string {
+	ids := make([]string, 0, len(mods))
+	for _, mod := range mods {
+		if mod.Enabled {
+			ids = append(ids, mod.ID)
+		}
+	}
+	return ids
+}
+
+// setModSelected records one checkbox. It runs on the main thread, where the
+// view built it, but the map is mu-guarded so the batch goroutine's prune and
+// the view's snapshot read the same map without racing.
+func (a *app) setModSelected(id string, on bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.modsSelected == nil {
+		a.modsSelected = make(map[string]bool)
+	}
+	if on {
+		a.modsSelected[id] = true
+	} else {
+		delete(a.modsSelected, id)
+	}
+}
+
+// pruneModSelection drops checked ids the given list no longer holds. The
+// caller holds mu, as every publish of a fresh list does.
+func (a *app) pruneModSelection(mods []addons.Mod) {
+	if len(a.modsSelected) == 0 {
+		return
+	}
+	present := make(map[string]bool, len(mods))
+	for _, mod := range mods {
+		present[mod.ID] = true
+	}
+	for id := range a.modsSelected {
+		if !present[id] {
+			delete(a.modsSelected, id)
+		}
+	}
+}
+
+// bulkConflictFor reports why enabling the selected ids would leave a hero
+// wearing more than one skin, or "" when it would not. It is the batch
+// counterpart of the skins page's one-skin rule, and it is computed from the
+// profile as it stands: the selected skins together with the ones already
+// enabled. A skin that is generic (no hero) never conflicts. The caller must
+// have decided that several skins per hero are disallowed -- that check stays
+// with allowMultipleSkinsNow at the call site, so this stays pure.
+func (a *app) bulkConflictFor(ids []string, infos map[string]config.ModInfo) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	want := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	a.mu.Lock()
+	current := slices.Clone(a.mods)
+	a.mu.Unlock()
+
+	// The skins that would be on afterwards, by hero.
+	byHero := make(map[string][]string)
+	add := func(id string) {
+		info := infos[id]
+		if !isSkinMod(id, info) {
+			return
+		}
+		hero := a.heroFor(id, info)
+		if hero == "" {
+			return
+		}
+		byHero[hero] = append(byHero[hero], modName(id, info))
+	}
+	// Already enabled and not part of this batch's enabling: they stay on.
+	// A selected one counts once, through want below.
+	for _, mod := range current {
+		if mod.Enabled && !want[mod.ID] {
+			add(mod.ID)
+		}
+	}
+	for _, id := range ids {
+		add(id)
+	}
+
+	heroes := make([]string, 0, len(byHero))
+	for hero, names := range byHero {
+		if len(names) > 1 {
+			heroes = append(heroes, hero)
+		}
+	}
+	if len(heroes) == 0 {
+		return ""
+	}
+	slices.Sort(heroes)
+	var b strings.Builder
+	b.WriteString("将启用的皮肤会和同一角色已启用的皮肤冲突，没有改动任何模组：")
+	for _, hero := range heroes {
+		names := byHero[hero]
+		fmt.Fprintf(&b, "\n· %s：%s", hero, strings.Join(names, "、"))
+	}
+	return b.String()
+}
+
+// bulkConflictDialog lists the same-hero conflicts that turned a batch enable
+// away. Canceling keeps the selection, so the user can uncheck and try again;
+// nothing was changed, and nothing is swapped automatically.
+func (a *app) bulkConflictDialog(c *ui.Context) {
+	a.mu.Lock()
+	message := a.bulkConflict
+	a.mu.Unlock()
+	if message == "" {
+		return
+	}
+	open := true
+	switch ui.AlertDialog(c, &open, "皮肤冲突，批量启用没有执行", message, "知道了") {
+	case 0, ui.AlertDismissed:
+		a.mu.Lock()
+		a.bulkConflict = ""
+		a.mu.Unlock()
 	}
 }
 
@@ -1126,10 +1559,125 @@ func (a *app) setEnabled(id string, on bool) {
 			a.reading = false
 			a.blocked = ""
 			a.mods, a.modsErr = mods, message
+			a.pruneModSelection(mods)
 			if switchErr == nil {
 				a.gameInfo, a.gameInfoErr = info, infoMessage
 				// This wrote the mod paths, so it is no longer a launch
 				// without mods the app is waiting on.
+				forgot = a.clearVanillaSession()
+			}
+			a.mu.Unlock()
+			if forgot {
+				a.rememberSession()
+			}
+		})
+	}()
+}
+
+// setEnabledMany turns every id on or off in one pass under profileWriteMu:
+// enable a game update's casualties can be every mod on the page, and flipping
+// them one switch at a time would rewrite the manifest and gameinfo.gi per mod.
+// Which mods go is entirely the user's selection -- no health verdict is
+// consulted. Turning several on is checked first: while one hero may wear only
+// one skin, a selection that would leave two of his enabled is turned away
+// whole and listed, rather than swapping any skin out on its own. One mod
+// failing does not stop the rest; the reasons are collected and shown.
+func (a *app) setEnabledMany(ids []string, on bool) {
+	if len(ids) == 0 {
+		return
+	}
+	a.mu.Lock()
+	install, folder := a.install, a.profileFolder
+	allowMultiple := a.allowMultipleSkins
+	infos := maps.Clone(a.library)
+	busy := install == nil || a.reading
+	if !busy {
+		a.reading = true
+	}
+	a.mu.Unlock()
+	if busy {
+		return
+	}
+	a.invalidate()
+
+	go func() {
+		if a.isGameRunning() {
+			a.publish(func() {
+				a.mu.Lock()
+				a.reading = false
+				a.blocked = "游戏正在运行，先退出游戏再装卸模组。"
+				a.mu.Unlock()
+			})
+			return
+		}
+
+		a.profileWriteMu.Lock()
+		profile := profileFor(install, folder)
+
+		if on && !allowMultiple {
+			if conflict := a.bulkConflictFor(ids, infos); conflict != "" {
+				mods, readErr := profile.Read()
+				a.profileWriteMu.Unlock()
+				var message string
+				if readErr != nil {
+					message = readErr.Error()
+				}
+				a.publish(func() {
+					a.mu.Lock()
+					a.reading = false
+					a.blocked = ""
+					a.mods, a.modsErr = mods, message
+					a.pruneModSelection(mods)
+					a.bulkConflict = conflict
+					a.mu.Unlock()
+				})
+				return
+			}
+		}
+
+		var errs []error
+		for _, id := range ids {
+			if err := profile.SetEnabled(id, on); err != nil {
+				errs = append(errs, fmt.Errorf("%s：%w", id, err))
+			}
+		}
+		mods, readErr := profile.Read()
+
+		info, infoErr := game.GameInfo{}, error(nil)
+		if len(errs) == 0 && readErr == nil {
+			a.refreshOverlay(install, profile)
+			info, infoErr = a.patchGameInfo(install, profile)
+		}
+		a.profileWriteMu.Unlock()
+
+		var message string
+		if len(errs) > 0 {
+			parts := make([]string, 0, len(errs))
+			for _, err := range errs {
+				parts = append(parts, err.Error())
+			}
+			message = strings.Join(parts, "；")
+		}
+		if readErr != nil {
+			if message != "" {
+				message += "；"
+			}
+			message += readErr.Error()
+		}
+		var infoMessage string
+		if infoErr != nil {
+			infoMessage = infoErr.Error()
+		}
+		var forgot bool
+		patchOK := len(errs) == 0 && readErr == nil
+		a.publish(func() {
+			a.mu.Lock()
+			a.reading = false
+			a.blocked = ""
+			a.mods, a.modsErr = mods, message
+			a.pruneModSelection(mods)
+			if patchOK {
+				a.gameInfo, a.gameInfoErr = info, infoMessage
 				forgot = a.clearVanillaSession()
 			}
 			a.mu.Unlock()
@@ -1613,6 +2161,8 @@ func (a *app) state() state {
 		theme:                   a.theme,
 		modsLayout:              a.modsLayout,
 		modsSort:                a.modsSort,
+		modsEnabledOnly:         a.modsEnabledOnly,
+		modsSelecting:           a.modsSelecting,
 		fileservers:             slices.Clone(a.fileservers),
 		fileserversBusy:         a.fileserversBusy,
 		fileserversErr:          a.fileserversErr,
@@ -1644,6 +2194,7 @@ func (a *app) start(cfg config.Config, cfgErr error) {
 	a.skipSkinConflictWarning = cfg.SkipSkinConflictWarning
 	a.modsLayout = cfg.ModsLayout
 	a.modsSort = cfg.ModsSort
+	a.modsEnabledOnly = cfg.ModsEnabledOnly
 	a.fileserverPreference = fileserverPreference(cfg.FileserverPreference)
 	a.fileserverLatency = cfg.FileserverLatencyMs
 	if a.fileserverLatency == nil {
@@ -1884,6 +2435,7 @@ func (a *app) saveSettingsFor(pinned, folder string) error {
 		Theme:                   string(a.theme),
 		ModsLayout:              a.modsLayout,
 		ModsSort:                a.modsSort,
+		ModsEnabledOnly:         a.modsEnabledOnly,
 		FileserverPreference:    a.fileserverPreference,
 		FileserverLatencyMs:     maps.Clone(a.fileserverLatency),
 		VanillaPending:          a.vanillaPending,

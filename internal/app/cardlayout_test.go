@@ -89,9 +89,7 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 		// modCardMinWidth wide (the grid shares the window among as many
 		// columns as fit that minimum), and the name never runs past the
 		// card's inner width, so 更多 ending within minWidth-10 of the
-		// card's left edge is inside the card at every window size. With
-		// the old 240 minimum the four controls (238) plus both paddings
-		// (20) did not fit, and 更多 spilled 18 past the edge.
+		// card's left edge is inside the card at every window size.
 		first := actions[0].rect
 		last := actions[len(actions)-1].rect
 		if first.X != cardLeft {
@@ -102,9 +100,18 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 				width, over, modCardMinWidth)
 		}
 		// And the four together are exactly their measured widths
-		// (36+58+58+74) plus three gaps of 4: nothing was squeezed.
+		// (36+58+58+74) plus three gaps of 4: nothing was squeezed. The
+		// checkbox sits on the cover's corner above them, clear of this row.
 		if inner := last.X + last.W - first.X; inner != 238 {
 			t.Errorf("w=%d: the four actions take %.1f DIPs, want the measured 238", width, inner)
+		}
+		checkbox := findRect(t, &tt, "选择 Yamato Cyber")
+		if checkbox.Y >= first.Y {
+			t.Errorf("w=%d: the checkbox (y=%.1f) is not on the cover above the actions (y=%.1f)", width, checkbox.Y, first.Y)
+		}
+		if checkbox.X < cardLeft || checkbox.X+checkbox.W > float32(width) {
+			t.Errorf("w=%d: the checkbox at x=%.1f..%.1f is outside the card's %.1f..%d span",
+				width, checkbox.X, checkbox.X+checkbox.W, cardLeft, width)
 		}
 	}
 }
@@ -116,7 +123,7 @@ func TestAListRowsActionsStayInsideANarrowWindow(t *testing.T) {
 		tt := gridCardApp(t, width, false)
 
 		for _, label := range []string{
-			"启用 599927", "更新 599927", "选择 599927 的文件",
+			"选择 Yamato Cyber", "启用 599927", "更新 599927", "选择 599927 的文件",
 			"指定 599927 的角色", "在商店中查看 Yamato Cyber", "删除 599927",
 		} {
 			r := findRect(t, &tt, label)

@@ -41,6 +41,9 @@ type Config struct {
 	// ModsSort is the order the mods page shows the installed mods in: "name"
 	// or "installed". Empty is the name, which is what a first run gets.
 	ModsSort string `json:"modsSort,omitempty"`
+	// ModsEnabledOnly narrows the mods page to enabled mods. Empty (a file
+	// written before the filter existed) shows every mod.
+	ModsEnabledOnly bool `json:"modsEnabledOnly,omitempty"`
 	// FileserverPreference is the GameBanana download route chosen in the
 	// settings: "default", "auto", or a file server's id. Empty is the
 	// default, which is also what a first run gets.
