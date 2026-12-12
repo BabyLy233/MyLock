@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
+	"errors"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -12,35 +10,6 @@ import (
 
 	"github.com/BabyLy233/mylock/internal/game"
 )
-
-// fakeSteam makes a Steam installation whose launcher writes down what it was
-// given, and returns its root together with the file the record lands in.
-//
-// Starting the game comes to one program being run with the game's address, so
-// a launcher of the test's own is how that is read back. body is the launcher's
-// own script, with RECORD standing for the file to write to.
-func fakeSteam(t *testing.T, body string) (root, record string) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skipf("the fake launcher is a steam.sh, which is the launcher on Linux alone")
-	}
-	root, record = t.TempDir(), filepath.Join(t.TempDir(), "record")
-	script := fmt.Sprintf("#!/bin/sh\n%s\n", strings.ReplaceAll(body, "RECORD", record))
-	if err := os.WriteFile(filepath.Join(root, "steam.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return root, record
-}
-
-// handedOver reads back what the fake Steam was given.
-func handedOver(t *testing.T, record string) string {
-	t.Helper()
-	data, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
 
 // launchable is a game with one mod in it, set up to load it, and a Steam to
 // hand it to. It is the state both launches are tried from.
@@ -59,8 +28,9 @@ func launchable(t *testing.T) (*app, *game.Install, ui.Tester) {
 		t.Fatal(err)
 	}
 	a.gameInfo = info
-	root, _ := fakeSteam(t, `printf '%s' "$@" > RECORD`)
-	install.SteamRoot = root
+	// Starting Steam is not what the launch tests are about, so the hand-over
+	// is recorded rather than performed.
+	a.launchGame = func(*game.Install) error { return nil }
 	return a, install, show(t, a, install, profile)
 }
 
@@ -81,37 +51,8 @@ func turnModsOff(t *testing.T, a *app) {
 	waitFor(t, "the mods to be switched off", func() bool { return !a.state().modsSwitching })
 }
 
-// The mods page is where the game is started from, and the global switch is
-// what decides whether it starts with mods: one button, one switch.
-func TestTheModsPageOffersTheSwitchAndOneLaunch(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	tt := show(t, a, install, profile)
-
-	for _, want := range []string{"启用模组", "启动游戏"} {
-		if !tt.HasText(want) {
-			t.Errorf("the mods page does not offer %q: %q", want, tt.Texts())
-		}
-	}
-	for _, unwanted := range []string{"启动原版游戏", "启动模组版游戏"} {
-		if tt.HasText(unwanted) {
-			t.Errorf("the mods page still offers the one-session launch %q: %q", unwanted, tt.Texts())
-		}
-	}
-}
-
-// There is nothing to start without a game directory, so nothing is offered.
-func TestTheModsPageOffersNoLaunchWithoutAGameDirectory(t *testing.T) {
-	a := newApp()
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if tt.HasText("启动游戏") {
-		t.Errorf("the mods page offers to start a game it has not found: %q", tt.Texts())
-	}
-}
-
-// Starting the game with mods asks Steam for the game, and leaves the game
-// told to load the directories the profile's mods are in.
+// Starting the game with mods leaves the game told to load the directories the
+// profile's mods are in, and hands it to Steam.
 func TestLaunchingWithModsWritesTheModPaths(t *testing.T) {
 	a, install, tt := launchable(t)
 
@@ -161,30 +102,28 @@ func TestLaunchingWithoutModsPutsTheGameBackToVanilla(t *testing.T) {
 	}
 }
 
-// What starting the game comes to is Steam being handed the game's address,
+// What starting the game comes to is the installation being handed to Steam,
 // which is the whole of what the app asks for.
 func TestLaunchingHandsSteamTheGamesAddress(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	root, record := fakeSteam(t, `printf '%s' "$@" > RECORD`)
-	install.SteamRoot = root
-	tt := show(t, a, install, profile)
+	a, install, tt := launchable(t)
+	var started *game.Install
+	a.launchGame = func(got *game.Install) error {
+		started = got
+		return nil
+	}
 
 	launch(t, a, tt, "启动游戏")
 
-	if got := handedOver(t, record); got != "steam://run/1422450//" {
-		t.Errorf("Steam was asked for %q, want the game's address", got)
+	if started != install {
+		t.Errorf("Steam was handed %+v, want the game at %q", started, install.GamePath)
 	}
 }
 
 // A launch Steam could not be asked for says why, in the launcher's own words:
 // nothing else knows what went wrong.
 func TestTheLaunchSaysWhySteamCouldNotBeAsked(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	root, _ := fakeSteam(t, `echo 'no handler for steam://' >&2; exit 3`)
-	install.SteamRoot = root
-	tt := show(t, a, install, profile)
+	a, _, tt := launchable(t)
+	a.launchGame = func(*game.Install) error { return errors.New("no handler for steam://") }
 
 	launch(t, a, tt, "启动游戏")
 

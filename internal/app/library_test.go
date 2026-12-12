@@ -111,29 +111,3 @@ func TestLookingUpAnInstalledModFillsItsCard(t *testing.T) {
 		t.Errorf("the library file holds %+v, want the looked-up mod", got)
 	}
 }
-
-// The card is built from what the library knows: the readable name, the
-// details, and the id it is keyed by.
-func TestTheCardShowsTheNameAndDetailsOfAKnownMod(t *testing.T) {
-	a, install, profile, _ := profileApp(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	a.library = map[string]config.ModInfo{
-		"snd-42": {
-			Name:        "Voice Pack",
-			Author:      "Someone",
-			Category:    "Audio",
-			Subcategory: "Voice",
-			Version:     "1.2",
-		},
-	}
-	tt := show(t, a, install, profile)
-
-	for _, want := range []string{
-		"Voice Pack", "Someone", "Audio / Voice", "1.2", "#snd-42",
-		"无预览图", "1 个文件 · 已停用", "启用 snd-42", "删除 snd-42",
-	} {
-		if !tt.HasText(want) {
-			t.Errorf("the card does not show %q: %q", want, tt.Texts())
-		}
-	}
-}

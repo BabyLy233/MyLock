@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/addons"
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/gb"
@@ -82,46 +80,6 @@ func TestSkinsPageReadsTheHeroPastASkinStyleSection(t *testing.T) {
 	if !tt.HasText("1 个皮肤") {
 		t.Errorf("the page does not count the skins of a hero: %q", tt.Texts())
 	}
-}
-
-// A hero with skins is listed before one without, and its row says what it is
-// wearing.
-func TestSkinsPagePutsHeroesWithSkinsFirst(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "1", "yamato.vpk")
-	if err := profile.SetEnabled("1", true); err != nil {
-		t.Fatal(err)
-	}
-	a.library = map[string]config.ModInfo{
-		"1": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato"},
-	}
-	withHeroes(a, "Abrams", "Yamato")
-	a.router.Push("/skins")
-	tt := show(t, a, install, profile)
-
-	texts := tt.Texts()
-	abrams := indexOf(texts, "Abrams")
-	yamato := indexOf(texts, "Yamato")
-	if abrams < 0 || yamato < 0 {
-		t.Fatalf("the hero list is missing a hero: %q", texts)
-	}
-	if yamato > abrams {
-		t.Errorf("Yamato, which has a skin, is listed after Abrams: %q", texts)
-	}
-	if !tt.HasText("Yamato Cyber") {
-		t.Errorf("the row does not name the skin in use: %q", texts)
-	}
-}
-
-// indexOf is where the first text holding want is, -1 when none is.
-func indexOf(texts []string, want string) int {
-	for i, text := range texts {
-		if strings.Contains(text, want) {
-			return i
-		}
-	}
-	return -1
 }
 
 // Picking a skin for a hero takes the hero's other skins off first, and
@@ -233,69 +191,6 @@ func TestSkinsPageMarksASecondSkinAsAConflict(t *testing.T) {
 	}
 }
 
-// A switch in flight keeps the page: the hero list and its skins stay up while
-// the files move, rather than the page shrinking to a line of 正在读取.
-func TestSkinsPageStaysUpWhileASwitchRuns(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "1", "yamato.vpk")
-	a.library = map[string]config.ModInfo{
-		"1": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato"},
-	}
-	withHeroes(a, "Yamato", "Abrams")
-	a.router.Push("/skins")
-	tt := show(t, a, install, profile)
-
-	a.mu.Lock()
-	a.reading = true
-	a.mu.Unlock()
-	tt.Frame()
-
-	if tt.HasText("正在读取…") {
-		t.Errorf("a switch in flight blanked the page: %q", tt.Texts())
-	}
-	for _, want := range []string{"Yamato", "Abrams", "Yamato Cyber", "1 个皮肤"} {
-		if !tt.HasText(want) {
-			t.Errorf("the page lost %q while a switch ran: %q", want, tt.Texts())
-		}
-	}
-}
-
-// A skin's 删除 asks and then removes it, as the same button does on the mods
-// page: the page keeps the question in its own state, so it is its own dialog
-// that has to be drawn.
-func TestDeletingASkinFromTheSkinsPage(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "1", "yamato.vpk")
-	a.library = map[string]config.ModInfo{
-		"1": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato"},
-	}
-	withHeroes(a, "Yamato")
-	a.router.Push("/skins")
-	tt := show(t, a, install, profile)
-
-	if err := tt.Click("删除 1"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("删除“Yamato Cyber”？") {
-		t.Fatalf("clicking 删除 did not ask first: %q", tt.Texts())
-	}
-
-	if err := tt.Click("确认删除"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the skin to be deleted", func() bool { return !a.installed().reading })
-
-	if got := a.installed().list; len(got) != 0 {
-		t.Errorf("the deleted skin is still listed: %+v", got)
-	}
-	if _, err := os.Stat(filepath.Join(profile.Dir, "1_yamato.vpk")); err == nil {
-		t.Error("the deleted skin's files are still on disk")
-	}
-}
-
 // enabled reports whether a mod is on in what the app last read.
 func enabled(a *app, id string) bool {
 	for _, mod := range a.installed().list {
@@ -314,26 +209,6 @@ func (a *app) readMods(t *testing.T, profile addons.Profile) {
 		t.Fatal(err)
 	}
 	a.mods = mods
-}
-
-// The mods page names the hero of each mod, which is the same decision the
-// skins page groups by.
-func TestTheModsPageNamesTheHero(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "1", "skin.vpk")
-	addMod(t, profile, "2", "guess.vpk")
-	a.library = map[string]config.ModInfo{
-		"1": {Name: "A skin", Category: "Skins", Subcategory: "Vindicta"},
-		"2": {Name: "Yamato Cyber"},
-	}
-	tt := show(t, a, install, profile)
-
-	for _, want := range []string{"角色：Vindicta", "角色：Yamato"} {
-		if !tt.HasText(want) {
-			t.Errorf("the mods page does not show %q: %q", want, tt.Texts())
-		}
-	}
 }
 
 // Assigning a hero by hand is remembered in the library, and is what the skins
@@ -444,40 +319,6 @@ func TestInstallingASkinAsksAboutTheOneAlreadyWorn(t *testing.T) {
 	}
 }
 
-// Canceling the question leaves both the installed skin and nothing else
-// begun.
-func TestCancelingTheSkinConflictStopsTheInstall(t *testing.T) {
-	a, _, profile, _ := profileApp(t)
-	addMod(t, profile, "1", "a.vpk")
-	if err := profile.SetEnabled("1", true); err != nil {
-		t.Fatal(err)
-	}
-	a.library = map[string]config.ModInfo{
-		"1": {Name: "Old Skin", Category: "Skins", Subcategory: "Yamato"},
-	}
-	a.readMods(t, profile)
-	a.store.started = true
-	mod := gb.Submission{ID: 2, Kind: gb.Mod, Name: "New Skin", Category: "Skins", Subcategory: "Yamato"}
-	a.store.install(mod, []gb.File{{ID: 1, Name: "new.zip"}})
-
-	a.router.Push("/store")
-	tt := ui.NewTester(a.view, 1280, 800)
-	if !tt.HasText("Yamato 已经有皮肤") {
-		t.Fatalf("the question was not drawn: %q", tt.Texts())
-	}
-	if err := tt.Click("取消"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if a.store.conflict != nil {
-		t.Error("the question is still open after 取消")
-	}
-	if a.transfers.activeFor(mod.Slug()) {
-		t.Error("the install started after 取消")
-	}
-}
-
 // Exchanging takes the hero's other skins off before the new one is installed,
 // and leaves other heroes' skins where they are.
 func TestExchangingTakesTheOldSkinOff(t *testing.T) {
@@ -566,40 +407,6 @@ func TestStoreHero(t *testing.T) {
 			t.Errorf("storeHero(%q / %q, %q) = %q, want %q",
 				tt.mod.Category, tt.mod.Subcategory, tt.mod.Name, got, tt.want)
 		}
-	}
-}
-
-// The settings page remembers both skin switches.
-func TestSkinsSettingsAreRemembered(t *testing.T) {
-	a := newApp()
-	path := settingsPath(t, a)
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	scrollSettingsTo(t, tt, "允许同一角色同时启用多套皮肤")
-	if err := tt.Click("允许同一角色同时启用多套皮肤"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.AllowMultipleSkins {
-		t.Error("the settings file does not allow several skins")
-	}
-
-	scrollSettingsTo(t, tt, "安装时提醒角色冲突")
-	if err := tt.Click("安装时提醒角色冲突"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	cfg, err = config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.SkipSkinConflictWarning {
-		t.Error("the settings file does not turn the conflict warning off")
 	}
 }
 

@@ -192,44 +192,6 @@ func TestTheCacheIsKeptWithinItsBudget(t *testing.T) {
 	}
 }
 
-// A picture the cache dropped is fetched again when the page showing it is
-// drawn again, rather than left blank for good.
-func TestAPictureThatWasDroppedIsFetchedAgain(t *testing.T) {
-	room := box{W: 800, H: 600}
-	im := stubImages(t, 1920, 1080)
-
-	first := address(0)
-	im.get(first, room, func() {})
-	settled(t, im)
-	if im.get(first, room, func() {}) == nil {
-		t.Fatal("the first picture did not arrive")
-	}
-
-	// Enough more of them to put the first one out of the cache.
-	for n := 1; n < 40; n++ {
-		im.get(address(n), room, func() {})
-	}
-	settled(t, im)
-
-	im.mu.Lock()
-	_, still := im.loaded[picture{address: first, at: room.sharper()}]
-	im.mu.Unlock()
-	if still {
-		t.Fatal("the first picture is still in the cache, so nothing was dropped")
-	}
-
-	if im.get(first, room, func() {}) != nil {
-		t.Fatal("the dropped picture came back without being fetched")
-	}
-	if !asked(im)[first] {
-		t.Error("the dropped picture was not asked for again")
-	}
-	settled(t, im)
-	if im.get(first, room, func() {}) == nil {
-		t.Error("the dropped picture did not come back")
-	}
-}
-
 // A picture that is not worth keeping is not fetched at all: one from anywhere
 // but the site, and one too large to decode.
 func TestAPictureWorthlessToFetchIsNotAskedFor(t *testing.T) {

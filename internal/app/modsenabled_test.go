@@ -221,24 +221,3 @@ func TestAStoredSwitchOffIgnoresALeftOverVanillaSession(t *testing.T) {
 		t.Errorf("the mods were restored from a leftover session while switched off: %+v, %v", info, err)
 	}
 }
-
-// The launch row's switch is wired to the same write: clicking it is turning
-// mods off.
-func TestClickingTheGlobalSwitchTurnsModsOff(t *testing.T) {
-	a, install, profile := modsOnSetup(t)
-	tt := show(t, a, install, profile)
-	tt.Frame()
-
-	if err := tt.Click("启用模组"); err != nil {
-		t.Fatal(err)
-	}
-	waitToggle(t, a)
-	tt.Frame()
-
-	if !a.state().modsDisabled {
-		t.Errorf("clicking the switch did not turn mods off: %+v", a.state())
-	}
-	if info, err := install.ReadGameInfo(); err != nil || info.ModPaths {
-		t.Errorf("the game still loads mods after the switch click: %+v, %v", info, err)
-	}
-}

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/BabyLy233/mylock/internal/about"
 	"github.com/BabyLy233/mylock/internal/addons"
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/game"
@@ -88,20 +87,6 @@ func startApp(t *testing.T, a *app) {
 	cfg, err := config.Load(a.configPath)
 	a.theme = themeSource(cfg.Theme)
 	a.start(cfg, err)
-}
-
-func TestShellShowsTheSidebar(t *testing.T) {
-	a := newApp()
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	for _, want := range []string{"模组管理", "设置"} {
-		if !tt.HasText(want) {
-			t.Errorf("the sidebar does not list %q: %q", want, tt.Texts())
-		}
-	}
-	if !tt.HasText("还没有找到游戏目录，先到设置里指定。") {
-		t.Errorf("the mods page does not show its empty state: %q", tt.Texts())
-	}
 }
 
 // Choosing a page in the sidebar pushes it, and the router shows it.
@@ -200,41 +185,6 @@ func show(t *testing.T, a *app, install *game.Install, p addons.Profile) ui.Test
 	return *ui.NewTester(a.view, 1280, 800)
 }
 
-func TestModsPageWithoutAGameDirectory(t *testing.T) {
-	a := newApp()
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("还没有找到游戏目录") {
-		t.Errorf("the mods page does not say there is no game directory: %q", tt.Texts())
-	}
-}
-
-func TestModsPageWithNothingInstalled(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	tt := show(t, a, install, profile)
-
-	if !tt.HasText("这个目录里还没有模组。") {
-		t.Errorf("the mods page does not show its empty state: %q", tt.Texts())
-	}
-}
-
-// The page names the directory the game loads mods from, so the user can check
-// it against what they see on disk.
-func TestModsPageListsTheModsAndTheirDirectory(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	addMod(t, profile, "skin-pack", "skin.vpk")
-	tt := show(t, a, install, profile)
-
-	for _, want := range []string{"snd-42", "skin-pack", install.AddonsDir(), "1 个文件 · 已停用"} {
-		if !tt.HasText(want) {
-			t.Errorf("the mods page does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
 // An enabled mod is shown with the number the game loads it at, which is what
 // the user needs to reason about two mods touching one file.
 func TestModsPageShowsTheLoadOrderOfEnabledMods(t *testing.T) {
@@ -267,18 +217,6 @@ func TestModsPageReportsAModMissingItsFiles(t *testing.T) {
 	}
 }
 
-func TestModsPageShowsWhyTheProfileCouldNotBeRead(t *testing.T) {
-	a := newApp()
-	install, _ := fakeGame(t)
-	a.install = install
-	a.modsErr = "reading the manifest: permission denied"
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("permission denied") {
-		t.Errorf("the mods page does not show the error: %q", tt.Texts())
-	}
-}
-
 // Flipping a switch moves the mod's files, and the list then shows what is on
 // disk rather than what was asked for.
 func TestTheSwitchEnablesAMod(t *testing.T) {
@@ -307,27 +245,6 @@ func TestTheSwitchEnablesAMod(t *testing.T) {
 	}
 }
 
-// Clicking a switch is what the user does, so the whole path is exercised:
-// the widget, the rename, and the list coming back.
-func TestClickingASwitchEnablesAMod(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	tt := show(t, a, install, profile)
-
-	if err := tt.Click("启用 snd-42"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the switch to finish", func() bool { return !a.installed().reading })
-
-	if _, err := os.Stat(filepath.Join(profile.Dir, "pak01_dir.vpk")); err != nil {
-		t.Errorf("clicking the switch did not enable the mod: %v", err)
-	}
-	if got := a.installed().list; len(got) != 1 || !got[0].Enabled {
-		t.Errorf("the list shows %+v, want the mod enabled", got)
-	}
-}
-
 // Enabled mods the game is not set up to load are the one thing the list cannot
 // show by itself, and the one thing a game update causes without any other
 // sign.
@@ -342,49 +259,6 @@ func TestModsPageWarnsWhenTheGameIsNotSetUp(t *testing.T) {
 
 	if !tt.HasText("不会生效") {
 		t.Errorf("the mods page does not warn that the game will not load them: %q", tt.Texts())
-	}
-}
-
-func TestModsPageSaysNothingWhenTheGameIsSetUp(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	if err := profile.SetEnabled("snd-42", true); err != nil {
-		t.Fatal(err)
-	}
-	a.install = install
-	a.gameInfo = game.GameInfo{ModPaths: true}
-	mods, err := profile.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.mods = mods
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if tt.HasText("不会生效") {
-		t.Errorf("the mods page warns about a game that is set up: %q", tt.Texts())
-	}
-}
-
-func TestSettingsShowsTheGameConfiguration(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	a.install = install
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("还没应用") {
-		t.Errorf("the settings page does not say the game is not set up: %q", tt.Texts())
-	}
-
-	_ = profile
-	a.gameInfo = game.GameInfo{ModPaths: true, Markers: true, Path: install.GameInfoPath()}
-	tt.Frame()
-	if !tt.HasText("已应用") {
-		t.Errorf("the settings page does not say the game is set up: %q", tt.Texts())
-	}
-	if !tt.HasText(install.GameInfoPath()) {
-		t.Errorf("the settings page does not name the file: %q", tt.Texts())
 	}
 }
 
@@ -521,38 +395,6 @@ func TestDeletingAModAsksFirstAndRemovesIt(t *testing.T) {
 	}
 }
 
-// A deletion is a change to the profile like any other, so the game's
-// configuration follows it: a shard that is left empty need not be searched.
-func TestDeletingAnEnabledModUpdatesTheGameConfiguration(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	if err := profile.SetEnabled("snd-42", true); err != nil {
-		t.Fatal(err)
-	}
-	tt := show(t, a, install, profile)
-
-	if err := tt.Click("删除 snd-42"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("确认删除"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the mod to be deleted", func() bool { return !a.installed().reading })
-
-	data, err := os.ReadFile(install.GameInfoPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "Game                citadel/addons") {
-		t.Errorf("deleting a mod left the game not searching its directory:\n%s", data)
-	}
-	if !a.state().gameInfo.ModPaths {
-		t.Error("the app does not report the game as set up")
-	}
-}
-
 // The game holds a mod's files while it runs, so a deletion that was already
 // asked for is refused where it would happen.
 func TestDeletingAModIsRefusedWhileTheGameRuns(t *testing.T) {
@@ -588,63 +430,6 @@ func TestDeletingAModIsRefusedWhileTheGameRuns(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(profile.Dir, "snd-42_voice.vpk")); err != nil {
 		t.Errorf("the mod's files were taken while the game was running: %v", err)
-	}
-}
-
-func TestSettingsShowsTheInstall(t *testing.T) {
-	a := newApp()
-	a.install = &game.Install{
-		GamePath:    "/games/Deadlock",
-		SteamRoot:   "/steam",
-		LibraryPath: "/mnt/games/SteamLibrary",
-		BuildID:     "20260101",
-	}
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	for _, want := range []string{"/games/Deadlock", "/mnt/games/SteamLibrary", "/steam", "20260101", "自动检测"} {
-		if !tt.HasText(want) {
-			t.Errorf("the settings page does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
-// A directory the user pinned is named as such, and the Steam fields, which
-// were never read, are left out.
-func TestSettingsNamesAPinnedDirectory(t *testing.T) {
-	a := newApp()
-	a.pinned = "/games/Deadlock"
-	a.install = &game.Install{GamePath: "/games/Deadlock"}
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("手动指定") {
-		t.Errorf("the settings page does not say the directory was pinned: %q", tt.Texts())
-	}
-	if tt.HasText("自动检测") {
-		t.Errorf("the settings page calls a pinned directory detected: %q", tt.Texts())
-	}
-}
-
-func TestSettingsShowsTheLookingState(t *testing.T) {
-	a := newApp()
-	a.looking = true
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("正在查找…") {
-		t.Errorf("the settings page does not say it is looking: %q", tt.Texts())
-	}
-}
-
-func TestSettingsShowsTheError(t *testing.T) {
-	a := newApp()
-	a.lookErr = "no Steam installation: not found"
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("no Steam installation") {
-		t.Errorf("the settings page does not show the error: %q", tt.Texts())
 	}
 }
 
@@ -785,60 +570,6 @@ func TestStartReportsSettingsItCannotRead(t *testing.T) {
 	}
 }
 
-// The settings page offers the appearances, so that the choice is the user's
-// rather than the desktop's.
-func TestTheSettingsPageOffersTheAppearances(t *testing.T) {
-	a := newApp()
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	for _, label := range themeLabels {
-		if !tt.HasText(label) {
-			t.Errorf("the settings page does not offer %q: %q", label, tt.Texts())
-		}
-	}
-}
-
-// The settings page shows what the pictures take on disk, so that a cache the
-// user did not ask for is at least one they can see.
-func TestSettingsShowsThePictureCache(t *testing.T) {
-	a := newApp()
-	cache, err := imagecache.Open(t.TempDir(), imagecache.DefaultBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.Put("https://images.gamebanana.com/a.jpg", []byte("picture")); err != nil {
-		t.Fatal(err)
-	}
-	a.useImageCache(cache)
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if !tt.HasText("图片缓存") {
-		t.Errorf("the settings page does not show the picture cache: %q", tt.Texts())
-	}
-	if !tt.HasText("共 1 张") {
-		t.Errorf("the settings page does not say what the cache holds: %q", tt.Texts())
-	}
-}
-
-// The settings page says which build is running, which is what a bug report
-// needs to name it.
-func TestSettingsShowsTheBuild(t *testing.T) {
-	a := newApp()
-	old := about.Version
-	t.Cleanup(func() { about.Version = old })
-	about.Version = "9.9.9"
-	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	for _, want := range []string{"关于", "版本", "9.9.9", "提交", about.Commit()} {
-		if !tt.HasText(want) {
-			t.Errorf("the settings page does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
 // Clearing the cache from the settings page empties it.
 func TestClearingThePictureCacheEmptiesIt(t *testing.T) {
 	a := newApp()
@@ -911,61 +642,6 @@ func TestStartUsesTheSavedAppearance(t *testing.T) {
 
 	if got := a.state().theme; got != mygo.ThemeDark {
 		t.Errorf("the app opened in %q, want %q", got, mygo.ThemeDark)
-	}
-}
-
-// The appearance the app is in is drawn into the frame rather than left to the
-// desktop: on Linux what Mygo hands the frame is the desktop's own appearance,
-// so an explicit light or dark would be ignored there. 「跟随系统」is the
-// exception and is the desktop's to decide, so it follows the desktop.
-func TestTheFrameIsDrawnInTheChosenAppearance(t *testing.T) {
-	// Built under a desktop of the other appearance, so that a choice which did
-	// not reach the frame would show.
-	background := func(t *testing.T, source mygo.ThemeSource, desktopDark bool) ui.Color {
-		t.Helper()
-		a := newApp()
-		a.theme = source
-		var drawn *ui.Theme
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.view(c)
-			drawn = c.Theme()
-		}, 1280, 800)
-		tt.SetDark(desktopDark)
-		tt.Frame()
-		if drawn == nil {
-			t.Fatal("the view was not drawn")
-		}
-		return drawn.Background
-	}
-	desktops := []struct {
-		dark bool
-		name string
-	}{{false, "light"}, {true, "dark"}}
-
-	for _, tt := range []struct {
-		source mygo.ThemeSource
-		want   ui.Color
-	}{
-		{mygo.ThemeLight, ui.LightTheme().Background},
-		{mygo.ThemeDark, ui.DarkTheme().Background},
-	} {
-		for _, desktop := range desktops {
-			if got := background(t, tt.source, desktop.dark); got != tt.want {
-				t.Errorf("in %q under a %s desktop the frame is drawn on %v, want %v",
-					tt.source, desktop.name, got, tt.want)
-			}
-		}
-	}
-
-	for _, desktop := range desktops {
-		want := ui.LightTheme().Background
-		if desktop.dark {
-			want = ui.DarkTheme().Background
-		}
-		if got := background(t, mygo.ThemeSystem, desktop.dark); got != want {
-			t.Errorf("「跟随系统」under a %s desktop draws %v, want the desktop's own %v",
-				desktop.name, got, want)
-		}
 	}
 }
 

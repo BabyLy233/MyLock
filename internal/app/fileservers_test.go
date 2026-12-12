@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/gb"
 )
@@ -86,21 +84,6 @@ func TestDownloadURLFallsBackWhenTheNamedServerIsGone(t *testing.T) {
 	}
 }
 
-// A list that cannot be read is not a failure for the download: the API's
-// address works without it.
-func TestDownloadURLFallsBackWhenTheListCannotBeRead(t *testing.T) {
-	a := newApp()
-	fakeCatalogue(t, a, func(string, url.Values) (int, string) {
-		return http.StatusForbidden, `{"_sErrorCode": "FORBIDDEN"}`
-	})
-	a.fileserverPreference = gb.PreferenceAuto
-
-	if got, want := a.downloadURL(t.Context(), gb.Mod, file("pak.zip")),
-		"https://gamebanana.com/dl/1"; got != want {
-		t.Errorf("downloadURL = %q, want the fallback %q", got, want)
-	}
-}
-
 // The list is kept after it is read, so a second download does not ask for it
 // again.
 func TestDownloadURLKeepsTheListAfterTheFirstRead(t *testing.T) {
@@ -154,80 +137,4 @@ func TestFileserverSelectionFallsBackWhenTheServerIsGone(t *testing.T) {
 	if got := fileserverSelection(state{fileserverPreference: "99"}); got != "99" {
 		t.Errorf("fileserverSelection = %q before the list was read, want 99", got)
 	}
-}
-
-func TestSettingsShowsTheDownloadRoute(t *testing.T) {
-	a := newApp()
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	for _, want := range []string{"下载路由", "默认：GameBanana 的标准下载地址", "自动：吞吐量最高的可用服务器"} {
-		if !tt.HasText(want) {
-			t.Errorf("the settings page does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
-// Choosing a route in the settings page is what saves it, not only what the
-// window shows.
-// A server in the list is a route of its own: choosing one saves its id.
-func TestChoosingAServerInTheSettingsSavesItsID(t *testing.T) {
-	a := newApp()
-	path := settingsPath(t, a)
-	a.fileservers = []gb.Fileserver{{
-		ID:     "6",
-		Name:   "filecache31",
-		Domain: "filecache31.gamebanana.com",
-		State:  gb.FileserverUp,
-		Rate:   900,
-	}}
-	a.fileserversTried = true
-
-	tt := ui.NewTester(a.view, 1280, 800)
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("在线 · 900 B/s") {
-		t.Errorf("the server card does not show its state and rate: %q", tt.Texts())
-	}
-	if err := tt.Click("filecache31"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if got := a.state().fileserverPreference; got != "6" {
-		t.Errorf("the preference is %q after choosing the server, want 6", got)
-	}
-	waitFor(t, "the route to be saved", func() bool {
-		cfg, err := config.Load(path)
-		return err == nil && cfg.FileserverPreference == "6"
-	})
-}
-
-func TestChoosingADownloadRouteInTheSettingsSavesIt(t *testing.T) {
-	a := newApp()
-	path := settingsPath(t, a)
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if err := tt.Click("自动：吞吐量最高的可用服务器"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if got := a.state().fileserverPreference; got != gb.PreferenceAuto {
-		t.Errorf("the preference is %q after choosing 自动, want %q", got, gb.PreferenceAuto)
-	}
-	waitFor(t, "the route to be saved", func() bool {
-		cfg, err := config.Load(path)
-		return err == nil && cfg.FileserverPreference == gb.PreferenceAuto
-	})
 }

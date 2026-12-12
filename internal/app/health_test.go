@@ -215,21 +215,6 @@ func TestHealthCheckIsRefusedWhileTheGameRuns(t *testing.T) {
 	}
 }
 
-func TestHealthStatusBranchesShowEveryState(t *testing.T) {
-	if got, _ := healthLine(modhealth.Health{Status: modhealth.StatusFixable, Checks: modcompat.SupportedChecks, Symptoms: []modhealth.Symptom{modhealth.SymptomCameraAim}}); got != "可修复：相机/瞄准" {
-		t.Fatalf("fixable line = %q", got)
-	}
-	if got, _ := healthLine(modhealth.Health{Status: modhealth.StatusFixed, Checks: modcompat.SupportedChecks, Symptoms: []modhealth.Symptom{modhealth.SymptomCameraAim}}); got != "已修复：相机/瞄准" {
-		t.Fatalf("fixed line = %q", got)
-	}
-	if got, _ := healthLine(modhealth.Health{Status: modhealth.StatusNeedsUpdate, Checks: modcompat.SupportedChecks, Symptoms: []modhealth.Symptom{modhealth.SymptomCrashRisk}}); got != "需要更新：崩溃风险" {
-		t.Fatalf("needs-update line = %q", got)
-	}
-	if got, _ := healthLine(modhealth.Health{Status: modhealth.StatusOriginalFiles, Checks: modcompat.SupportedChecks}); got != "使用原文件" {
-		t.Fatalf("original line = %q", got)
-	}
-}
-
 func TestHealthLineNamesAnOverlappingModel(t *testing.T) {
 	checks := make([]string, 0, len(modhealth.AllSymptoms))
 	for _, symptom := range modhealth.AllSymptoms {

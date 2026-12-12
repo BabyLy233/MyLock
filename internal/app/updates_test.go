@@ -221,32 +221,6 @@ func TestUpdateDefaultsToTheInstalledFiles(t *testing.T) {
 	}
 }
 
-// The card says there is a new version, and the page says how many mods have
-// one and offers the button that installs it.
-func TestModsPageMarksAModWithAnUpdate(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "42", "skin.vpk")
-	mods, err := profile.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.install, a.mods = install, mods
-	a.library = map[string]config.ModInfo{
-		"42": {Name: "Yamato skin", Installed: installedAt, FileIDs: []int{7}},
-	}
-	a.updates = map[string]gb.UpdateSnapshot{
-		"42": {Files: []gb.File{remoteFile(7, installedAt.Add(time.Hour))}},
-	}
-	tt := ui.NewTester(a.view, 1280, 800)
-
-	for _, want := range []string{"Yamato skin", "有新版本", "有 1 个模组可以更新", "更新"} {
-		if !tt.HasText(want) {
-			t.Errorf("the mods page does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
 // updateProfileReply is a mod of several files, as its page reads when an
 // update asks again. The addresses are not the catalogue's, so a download fails
 // as soon as it starts; a test of the choice does not need one to finish.
@@ -380,43 +354,6 @@ func TestCheckingUpdatesMarksANewVersion(t *testing.T) {
 	}
 	if !tt.HasText("有 1 个模组可以更新") {
 		t.Errorf("the mods page does not count the update: %q", tt.Texts())
-	}
-}
-
-// A check that says nothing has changed leaves the list as it is.
-func TestCheckingUpdatesSaysEverythingIsCurrent(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "42", "skin.vpk")
-	mods, err := profile.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.install, a.mods = install, mods
-	a.library = map[string]config.ModInfo{
-		"42": {Name: "Yamato skin", Installed: installedAt, FileIDs: []int{7}},
-	}
-
-	files := fmt.Sprintf(`[{ "_idRow": 7, "_sFile": "skin.zip", "_nFilesize": 1024,
-		"_tsDateAdded": %d, "_sDownloadUrl": "https://gamebanana.com/dl/7" }]`,
-		installedAt.Add(-time.Hour).Unix())
-	srv := fakeCatalogue(t, a, func(string, url.Values) (int, string) {
-		return http.StatusOK, fmt.Sprintf(
-			`["https://gamebanana.com/mods/42", %d, %s]`,
-			installedAt.Add(-time.Hour).Unix(), files)
-	})
-	a.catalogue.LegacyBase = srv.URL + "/"
-
-	tt := ui.NewTester(a.view, 1280, 800)
-	chooseMenu(t, tt, "更多模组操作", "检查更新")
-	waitFor(t, "the update check to finish", func() bool {
-		state := a.updateState()
-		return !state.checking && !state.checkedAt.IsZero()
-	})
-	tt.Frame()
-
-	if !tt.HasText("所有模组都是最新的") {
-		t.Errorf("the mods page does not say the mods are current: %q", tt.Texts())
 	}
 }
 

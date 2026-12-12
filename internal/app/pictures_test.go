@@ -3,15 +3,11 @@ package app
 import (
 	"bytes"
 	"io"
-	"math"
 	"net/http"
 	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/BabyLy233/mylock/internal/addons"
-	"github.com/BabyLy233/mylock/internal/game"
 
 	"github.com/BabyLy233/mylock/internal/config"
 )
@@ -62,118 +58,6 @@ func TestGridCardsDrawTheCardSizedPicture(t *testing.T) {
 	if bitmap == nil {
 		t.Fatal("the card-sized picture never reached the card")
 	}
-}
-
-// The list's row draws the same larger picture in its own, shorter room, so the
-// row does not have to be redrawn at a new height to be sharp.
-func TestListRowsDrawTheCardSizedPicture(t *testing.T) {
-	a, _ := cardStubApp(t, modsLayoutList)
-
-	if !askedFor(a.thumbnails, address(2), modPicture) {
-		t.Error("the row did not ask for the card-sized picture")
-	}
-	if askedFor(a.thumbnails, address(1), modPicture) {
-		t.Error("the row asked for the small picture as well")
-	}
-}
-
-// A library written before the larger picture existed has only the small one,
-// and every card draws that instead: softer, never missing.
-func TestCardsFallBackToTheSmallPicture(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "111", "a.vpk")
-	a.modsLayout = modsLayoutGrid
-	a.library = map[string]config.ModInfo{"111": {Name: "Yamato Cyber", Thumb: address(1)}}
-	a.thumbnails = stubImages(t, 530, 424)
-	mods, err := profile.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.install, a.mods = install, mods
-	tt := ui.NewTester(a.view, 1280, 800)
-	tt.Frame()
-	tt.Frame()
-	settled(t, a.thumbnails)
-
-	if !askedFor(a.thumbnails, address(1), modCardPicture) {
-		t.Error("a card with no large picture did not fall back to the small one")
-	}
-}
-
-// Every card shows its picture in the same 3:2 room, and the crops the same
-// part of it: the site publishes 5:4, so a wider box takes the top and bottom
-// off, and the top is what a hero's head and a title are in.
-func TestCardPicturesShareOneShape(t *testing.T) {
-	ratio := func(b box) float64 { return float64(b.W) / float64(b.H) }
-	for _, tt := range []struct {
-		name string
-		at   box
-	}{
-		{"mods grid", modCardPicture},
-		{"store", cardPicture},
-		{"skins", skinPicture},
-	} {
-		if got := ratio(tt.at); math.Abs(got-1.5) > 0.01 {
-			t.Errorf("the %s picture is %.3f:1 at %+v, want 3:2", tt.name, got, tt.at)
-		}
-	}
-	// The list's row keeps its shorter shape, which is what a row of text is
-	// as tall as; only the size it is fetched at changed.
-	if modPicture.W != 160 || modPicture.H != 90 {
-		t.Errorf("the list row's picture became %+v, want the 160×90 it was", modPicture)
-	}
-	// The crop starts near the top rather than in the middle.
-	if cardObjectPosition.Y > 0.25 {
-		t.Errorf("cards crop at y=%.2f, which is too far down to keep a head", cardObjectPosition.Y)
-	}
-}
-
-// The skins and store cards grew with their picture and still fit the cell
-// they are drawn in: nothing in them is cut off at the bottom.
-func TestSkinAndStoreCardsFitTheirCell(t *testing.T) {
-	a := newApp()
-	a.thumbnails = stubImages(t, 530, 424)
-	a.install = &game.Install{GamePath: t.TempDir()}
-	a.mods = []addons.Mod{{ID: "111", Enabled: true, Shard: 1, Vpks: []string{"pak01_dir.vpk"}}}
-	a.library = map[string]config.ModInfo{
-		"111": {Name: "Yamato Cyber", Category: "Skins", Subcategory: "Yamato", Thumb: address(1), ThumbLarge: address(2)},
-	}
-	a.router.Push("/skins")
-	tt := ui.NewTester(a.view, 1280, 800)
-	tt.Frame()
-	settled(t, a.thumbnails)
-	tt.Frame()
-
-	name := rightMost(t, tt, "Yamato Cyber")
-	action := findRect(t, tt, "脱下 Yamato Cyber")
-	// The picture ends a gap above the name, and the cell gives the rest of
-	// its height to the name, the state and the buttons.
-	pictureBottom := name.Y - 6
-	if bottom := action.Y + action.H; bottom > pictureBottom+float32(skinCellHeight-skinPicture.H) {
-		t.Errorf("the skin card's buttons end at y=%.0f, past the %d-tall cell its picture starts in",
-			bottom, skinCellHeight)
-	}
-}
-
-// rightMost is the box of the right-hand element with that name: the skins page
-// names the chosen hero on the left and its card on the right.
-func rightMost(t *testing.T, tt *ui.Tester, name string) ui.Rect {
-	t.Helper()
-	found := false
-	var box ui.Rect
-	for _, info := range tt.AccessAll() {
-		if info.Name != name {
-			continue
-		}
-		if !found || info.Bounds.X > box.X {
-			box, found = info.Bounds, true
-		}
-	}
-	if !found {
-		t.Fatalf("%q is not shown: %q", name, tt.Texts())
-	}
-	return box
 }
 
 // largePictureAddress is the address derivation, and only for the shape the

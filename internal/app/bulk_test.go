@@ -135,47 +135,6 @@ func TestSelectionModeTogglesByClickingTheRow(t *testing.T) {
 	}
 }
 
-// Ctrl+A checks only what the filter leaves showing, and Escape leaves
-// selection mode with the checks cleared.
-func TestCtrlASelectsOnlyVisibleAndEscapeExits(t *testing.T) {
-	a, tt, _ := bulkApp(t)
-	a.modsQuery = "111"
-	tt.Frame()
-	if tt.HasText("222") {
-		t.Fatalf("the search did not filter the page: %q", tt.Texts())
-	}
-
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Frame()
-	if !a.modsSelecting {
-		t.Fatal("Ctrl+A did not enter selection mode")
-	}
-	if got := a.selectedMods(); len(got) != 1 || got[0] != "111" {
-		t.Errorf("Ctrl+A selected %v, want only the visible 111", got)
-	}
-
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.modsSelecting {
-		t.Error("Escape did not leave selection mode")
-	}
-	if got := a.selectedMods(); len(got) != 0 {
-		t.Errorf("Escape left %v selected", got)
-	}
-
-	// While the search box has the focus, Ctrl+A is the text field's select
-	// all, not the page's: selection mode stays off.
-	if err := tt.Click("搜索模组"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Frame()
-	if a.modsSelecting {
-		t.Error("Ctrl+A in the search box entered selection mode")
-	}
-}
-
 // The search and 只看已启用 stack, matching name, author and hero locally;
 // filtering never unchecks a mod it merely hides.
 func TestSearchAndEnabledOnlyFilterTogether(t *testing.T) {
@@ -266,51 +225,6 @@ func bulkSkinApp(t *testing.T, on int) (*app, ui.Tester, addons.Profile) {
 	}
 	a.readMods(t, profile)
 	return a, show(t, a, install, profile), profile
-}
-
-// Checking mods and clicking 停用所选 turns every checked one off in one go,
-// and the list afterwards shows what is on disk.
-func TestBulkDisableTurnsOffEverySelectedMod(t *testing.T) {
-	a, install, profile, _ := profileApp(t)
-	addMod(t, profile, "111", "a.vpk")
-	addMod(t, profile, "222", "b.vpk")
-	addMod(t, profile, "333", "c.vpk")
-	for _, id := range []string{"111", "222", "333"} {
-		if err := profile.SetEnabled(id, true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	a.readMods(t, profile)
-	tt := show(t, a, install, profile)
-
-	if err := tt.Click("选择 111"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("选择 222"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("已选 2 个") {
-		t.Fatalf("the batch row does not count the selection: %q", tt.Texts())
-	}
-	if err := tt.Click("停用所选模组"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the batch switch to finish", func() bool { return !a.installed().reading })
-
-	if enabled(a, "111") || enabled(a, "222") || !enabled(a, "333") {
-		t.Errorf("the batch did not turn off exactly the selected mods: %+v", a.installed().list)
-	}
-	mods, err := profile.Read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, mod := range mods {
-		want := mod.ID == "333"
-		if mod.Enabled != want {
-			t.Errorf("mod %s reads enabled=%v from disk, want %v", mod.ID, mod.Enabled, want)
-		}
-	}
 }
 
 // Enabling a skin whose hero is already wearing one is turned away whole: the

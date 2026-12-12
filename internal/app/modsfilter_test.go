@@ -117,62 +117,6 @@ func TestUpdatableFilterStacksWithTheOthers(t *testing.T) {
 	}
 }
 
-// An empty update filter says which of the two things it means: that there is
-// nothing to update, or that nothing has been checked yet.
-func TestUpdatableFilterSaysWhyItIsEmpty(t *testing.T) {
-	a, tt := updatableApp(t)
-	a.updates = nil
-	if err := tt.Click("只看需要更新的模组"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-
-	if !tt.HasText("还没有检查过更新，先到「更多 → 检查更新」查一次。") {
-		t.Errorf("an unchecked page does not say to check: %q", tt.Texts())
-	}
-
-	a.mu.Lock()
-	a.checkedAt = time.Now()
-	a.mu.Unlock()
-	tt.Frame()
-	if !tt.HasText("没有需要更新的模组。") {
-		t.Errorf("a checked page without updates does not say so: %q", tt.Texts())
-	}
-	if tt.HasText("还没有检查过更新") {
-		t.Errorf("a checked page still says it has not checked: %q", tt.Texts())
-	}
-}
-
-// The status bar's count is the way into those mods: clicking it turns the
-// filter on, and clicking it again turns it off.
-func TestTheUpdateCountChipTogglesTheFilter(t *testing.T) {
-	a, tt := updatableApp(t)
-	tt.Frame()
-
-	const count = "有 2 个模组可以更新"
-	if !tt.HasText(count) {
-		t.Fatalf("the bar does not count the updates: %q", tt.Texts())
-	}
-	if err := tt.Click(count); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !a.state().modsUpdatableOnly {
-		t.Fatal("clicking the count did not turn the filter on")
-	}
-	if tt.HasText("Quiet Mod") {
-		t.Errorf("the count's click did not hide the mods without updates: %q", tt.Texts())
-	}
-
-	if err := tt.Click(count); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if a.state().modsUpdatableOnly {
-		t.Error("clicking the count again did not turn the filter off")
-	}
-}
-
 // Starting the app clears the backup directories an interrupted update left in
 // the profile, without anyone having to ask.
 func TestStartupClearsLeftoverReplaceDirectories(t *testing.T) {

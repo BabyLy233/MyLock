@@ -165,7 +165,7 @@ func (a *app) launch() {
 		} else {
 			info, err = a.prepareLaunch(install, profileFor(install, folder), vanilla)
 			if err == nil {
-				err = install.Launch()
+				err = a.launchGame(install)
 			}
 		}
 

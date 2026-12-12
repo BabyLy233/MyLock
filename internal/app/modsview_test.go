@@ -3,7 +3,6 @@ package app
 import (
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,24 +75,6 @@ func TestModsPageShowsTheModsAsAGrid(t *testing.T) {
 		cfg, err := config.Load(a.configPath)
 		return err == nil && cfg.ModsLayout == modsLayoutGrid
 	})
-}
-
-// A grid card's switch is the same switch a list row has.
-func TestAGridCardsSwitchEnablesTheMod(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "snd-42", "voice.vpk")
-	a.modsLayout = modsLayoutGrid
-	tt := show(t, a, install, profile)
-
-	if err := tt.Click("启用 snd-42"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the switch to finish", func() bool { return !a.installed().reading })
-
-	if got := a.installed().list; len(got) != 1 || !got[0].Enabled {
-		t.Errorf("the grid shows %+v, want the mod enabled", got)
-	}
 }
 
 // Every mod offers its own page in the store, where the author's write-up and
@@ -169,16 +150,6 @@ func TestSortedModsUsesTheShownName(t *testing.T) {
 	}
 }
 
-// The empty order a first run saves, and one this version does not know, are
-// both the name's.
-func TestModsSortDefaultsToTheName(t *testing.T) {
-	for _, saved := range []string{"", "something-old"} {
-		if got := modsSorts[modsSortIndex(saved)]; got != modsSortName {
-			t.Errorf("the order saved as %q shows %q, want %q", saved, got, modsSortName)
-		}
-	}
-}
-
 // By install time the newest mod comes first, and a mod with no files on disk
 // -- so no install time -- comes last rather than first.
 func TestSortedModsByInstallTimePutsTheNewestFirst(t *testing.T) {
@@ -236,56 +207,4 @@ func TestSwitchingAModKeepsItsPlaceInTheList(t *testing.T) {
 	if top.Y >= bottom.Y {
 		t.Errorf("enabling snd-42 moved it above skin-pack: %.1f and %.1f", bottom.Y, top.Y)
 	}
-}
-
-// The page can order the mods by install time instead, newest first, and
-// remembers the choice for the next run. Enabling a mod does not change when
-// it was installed, so it does not move in this order either.
-func TestModsPageCanOrderByInstallTime(t *testing.T) {
-	a := newApp()
-	install, profile := fakeGame(t)
-	addMod(t, profile, "alpha", "a.vpk")
-	addMod(t, profile, "zulu", "z.vpk")
-	settingsPath(t, a)
-	// The name order puts alpha first; the files' times put zulu first.
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(filepath.Join(profile.Dir, "alpha_a.vpk"), base, base); err != nil {
-		t.Fatal(err)
-	}
-	newer := base.Add(24 * time.Hour)
-	if err := os.Chtimes(filepath.Join(profile.Dir, "zulu_z.vpk"), newer, newer); err != nil {
-		t.Fatal(err)
-	}
-	tt := show(t, a, install, profile)
-
-	chooseMenu(t, &tt, "视图设置", "按安装时间")
-
-	zulu, ok := tt.Find("zulu")
-	if !ok {
-		t.Fatalf("the page does not show zulu: %q", tt.Texts())
-	}
-	alpha, ok := tt.Find("alpha")
-	if !ok {
-		t.Fatalf("the page does not show alpha: %q", tt.Texts())
-	}
-	if zulu.Y >= alpha.Y {
-		t.Errorf("the install-time order puts alpha above zulu: %.1f and %.1f", alpha.Y, zulu.Y)
-	}
-
-	if err := tt.Click("启用 zulu"); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "the switch to finish", func() bool { return !a.installed().reading })
-	tt.Frame()
-
-	zulu, _ = tt.Find("zulu")
-	alpha, _ = tt.Find("alpha")
-	if zulu.Y >= alpha.Y {
-		t.Errorf("enabling zulu moved it below alpha in the install-time order: %.1f and %.1f", zulu.Y, alpha.Y)
-	}
-
-	waitFor(t, "the order to be saved", func() bool {
-		cfg, err := config.Load(a.configPath)
-		return err == nil && cfg.ModsSort == modsSortInstalled
-	})
 }

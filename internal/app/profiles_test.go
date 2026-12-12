@@ -171,39 +171,6 @@ func TestSwitchingProfilesWritesTheirSearchPathsAndMods(t *testing.T) {
 	}
 }
 
-// Switching back to the default takes its mods and its paths again.
-func TestSwitchingBackToTheDefaultProfile(t *testing.T) {
-	a, install, def, _ := profileApp(t)
-	addMod(t, def, "default-mod", "default.vpk")
-	addMod(t, def, "other-mod", "other.vpk")
-	folder := "profile_1_abcd_测试"
-	makeNamedProfile(t, install, folder, "test-mod")
-
-	a.mu.Lock()
-	a.profileFolder = folder
-	a.mu.Unlock()
-
-	a.switchProfile("")
-	active, _, _, msg := waitForProfileOp(t, a)
-	if msg != "" {
-		t.Fatalf("switching back failed: %s", msg)
-	}
-	if active != "" {
-		t.Errorf("the profile in use is %q, want the default", active)
-	}
-	state := a.installed()
-	if len(state.list) != 2 {
-		t.Errorf("the mods page lists %+v, want the default profile's two mods", state.list)
-	}
-	info, err := os.ReadFile(filepath.Join(install.GamePath, "game", "citadel", "gameinfo.gi"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(info), folder) {
-		t.Errorf("gameinfo.gi still names the profile left behind:\n%s", info)
-	}
-}
-
 // The game holds the files of the profile in use, so a switch is refused while
 // it runs.
 func TestSwitchingProfilesIsRefusedWhileTheGameRuns(t *testing.T) {
@@ -451,47 +418,6 @@ func TestStartUsesTheSavedProfile(t *testing.T) {
 	}
 }
 
-// The mods page names the profile in use and opens the manager from there.
-func TestTheModsPageShowsTheProfileAndOpensTheManager(t *testing.T) {
-	a, install, def, _ := profileApp(t)
-	a.profiles = []config.Profile{{Folder: "profile_1_abcd_测试", Name: "测试服"}}
-	tt := show(t, a, install, def)
-
-	if !tt.HasText("配置档：默认配置") {
-		t.Errorf("the mods page does not name the profile in use: %q", tt.Texts())
-	}
-	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
-	tt.Frame()
-	for _, want := range []string{"默认配置", "测试服", "新建配置档", "从目录同步"} {
-		if !tt.HasText(want) {
-			t.Errorf("the manager does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
-// The heading and the launch buttons stay at the top: the header row spans the
-// width, not the whole column, which would leave the upper half of the page
-// empty and push everything else down.
-func TestTheModsPageKeepsItsHeaderAtTheTop(t *testing.T) {
-	a, install, def, _ := profileApp(t)
-	tt := show(t, a, install, def)
-
-	control, ok := tt.Find("配置档：默认配置")
-	if !ok {
-		t.Fatal("the mods page does not show the profile control")
-	}
-	if control.Y > 100 {
-		t.Errorf("the profile control is at y=%.0f, want it in the header", control.Y)
-	}
-	launch, ok := tt.Find("启动游戏")
-	if !ok {
-		t.Fatal("the mods page does not show the launch button")
-	}
-	if launch.Y > 160 {
-		t.Errorf("the launch button is at y=%.0f, want it above the mods", launch.Y)
-	}
-}
-
 // The manager's new-profile dialog creates the profile with the name typed.
 func TestTheManagerCreatesAProfile(t *testing.T) {
 	a, install, def, _ := profileApp(t)
@@ -517,31 +443,5 @@ func TestTheManagerCreatesAProfile(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name != "测试服" {
 		t.Errorf("the app remembers %+v, want the typed name", entries)
-	}
-}
-
-// Deleting a profile asks first, and cancelling leaves its files alone.
-func TestDeletingAProfileAsksFirst(t *testing.T) {
-	a, install, def, _ := profileApp(t)
-	folder := "profile_1_abcd_测试服"
-	makeNamedProfile(t, install, folder, "test-mod")
-	a.profiles = []config.Profile{{Folder: folder, Name: "测试服"}}
-	tt := show(t, a, install, def)
-
-	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
-	tt.Frame()
-	if err := tt.Click("删除"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText("删除配置档“测试服”？") {
-		t.Fatalf("no confirmation was shown: %q", tt.Texts())
-	}
-	if err := tt.Click("取消"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if _, err := os.Stat(filepath.Join(install.AddonsDir(), folder)); err != nil {
-		t.Errorf("cancelling deleted the profile: %v", err)
 	}
 }

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"testing"
 
 	"github.com/BabyLy233/mylock/internal/config"
@@ -43,8 +42,11 @@ func TestTheModsPageStopsSwitchingWhileTheGameRuns(t *testing.T) {
 func TestLaunchingIsRefusedWhileTheGameRuns(t *testing.T) {
 	a := newApp()
 	install, profile := fakeGame(t)
-	root, record := fakeSteam(t, `printf '%s' "$@" > RECORD`)
-	install.SteamRoot = root
+	started := false
+	a.launchGame = func(*game.Install) error {
+		started = true
+		return nil
+	}
 	a.running = func() bool { return true }
 	tt := show(t, a, install, profile)
 	a.observeGame(true)
@@ -57,7 +59,7 @@ func TestLaunchingIsRefusedWhileTheGameRuns(t *testing.T) {
 	if !tt.HasText("游戏正在运行，先退出游戏再启动") {
 		t.Errorf("the page does not say why the game was not started: %q", tt.Texts())
 	}
-	if _, err := os.Stat(record); err == nil {
+	if started {
 		t.Error("Steam was asked to start the game while it was already running")
 	}
 }

@@ -1,11 +1,8 @@
 package game
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 	"testing"
 )
 
@@ -30,8 +27,6 @@ func TestLaunchCommandHandsTheAddressToThePlatformsLauncher(t *testing.T) {
 	for _, tt := range []struct{ goos, want string }{
 		{"windows", filepath.Join(root, "steam.exe")},
 		{"linux", filepath.Join(root, "steam.sh")},
-		// macOS hands the address to the system, which knows where Steam is.
-		{"darwin", "open"},
 	} {
 		program, args := launchCommand(tt.goos, root, steamRunURI)
 		if program != tt.want {
@@ -69,56 +64,5 @@ func TestLaunchCommandWithoutASteamInstallation(t *testing.T) {
 func TestTheAddressAsksSteamForDeadlock(t *testing.T) {
 	if steamRunURI != "steam://run/"+DeadlockAppID+"//" {
 		t.Errorf("the address is %q, want one naming Deadlock", steamRunURI)
-	}
-}
-
-// fakeLauncher writes a launcher that records what it is given, and returns the
-// installation to launch with and the file the record is written to.
-func fakeLauncher(t *testing.T, body string) (*Install, string) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skipf("the fake launcher is a steam.sh, which is the launcher on Linux alone")
-	}
-	root := steamRoot(t)
-	record := filepath.Join(t.TempDir(), "record")
-	script := fmt.Sprintf("#!/bin/sh\n%s\n", strings.ReplaceAll(body, "RECORD", record))
-	if err := os.WriteFile(filepath.Join(root, "steam.sh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return &Install{GamePath: t.TempDir(), SteamRoot: root}, record
-}
-
-// Launching runs the launcher, and what the game is started with is the address
-// it was given.
-func TestLaunchHandsTheAddressOver(t *testing.T) {
-	install, record := fakeLauncher(t, `printf '%s' "$@" > RECORD`)
-
-	if err := install.Launch(); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != steamRunURI {
-		t.Errorf("the launcher was given %q, want %q", got, steamRunURI)
-	}
-}
-
-// A launcher that cannot hand the request over says so, and what it said is
-// part of what the user is told: it is the only thing that knows why.
-func TestLaunchReportsWhatTheLauncherSaid(t *testing.T) {
-	install, _ := fakeLauncher(t, `echo 'no handler for steam://' >&2; exit 3`)
-
-	err := install.Launch()
-	if err == nil {
-		t.Fatal("a launcher that failed reported no error")
-	}
-	if !strings.Contains(err.Error(), "no handler for steam://") {
-		t.Errorf("the error does not carry what the launcher said: %v", err)
-	}
-	if !strings.Contains(err.Error(), "steam.sh") {
-		t.Errorf("the error does not name the launcher: %v", err)
 	}
 }

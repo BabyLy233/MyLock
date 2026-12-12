@@ -269,6 +269,9 @@ type app struct {
 	// running is how the app asks whether Deadlock is running. It is a field
 	// so that a test can answer instead of the process list.
 	running func() bool
+	// launchGame hands the game's address to Steam. It is a field so that a
+	// test can see the launch instead of starting Steam.
+	launchGame func(*game.Install) error
 	// openDir shows a directory in the file manager. It is a field so that a
 	// test can see which one was asked for instead of a file manager opening.
 	openDir func(dir string) error
@@ -525,6 +528,7 @@ func newApp() *app {
 		downloads:  download.New(),
 		thumbnails: newImages(),
 		running:    game.Running,
+		launchGame: func(install *game.Install) error { return install.Launch() },
 		openDir:    mygo.Shell.OpenPath,
 	}
 	a.store = newStore(a)
