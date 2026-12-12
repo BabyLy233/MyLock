@@ -23,6 +23,44 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
+// The global switch round-trips: off stays off across a restart.
+func TestModsDisabledRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), fileName)
+	want := Config{GamePath: "/games/Deadlock", ModsDisabled: true}
+
+	if err := want.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Load = %+v, want %+v", got, want)
+	}
+}
+
+// A settings file written before the switch existed has no field for it, and
+// must read back as enabled: those users already play with mods on, and an
+// upgrade must not silently turn them off.
+func TestLoadDefaultsModsEnabledWhenTheFieldIsAbsent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), fileName)
+	old := []byte("{\n  \"gamePath\": \"/games/Deadlock\",\n  \"vanillaPending\": true\n}\n")
+	if err := os.WriteFile(path, old, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ModsDisabled {
+		t.Errorf("an old settings file reads as mods off: %+v", got)
+	}
+	if got.GamePath != "/games/Deadlock" || !got.VanillaPending {
+		t.Errorf("Load = %+v, want the old file's own fields kept", got)
+	}
+}
+
 // A first run has no settings file, which is not a failure.
 func TestLoadWithoutAFile(t *testing.T) {
 	got, err := Load(filepath.Join(t.TempDir(), fileName))

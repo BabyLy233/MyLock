@@ -485,7 +485,7 @@ func TestTheModsPageKeepsItsHeaderAtTheTop(t *testing.T) {
 	if control.Y > 100 {
 		t.Errorf("the profile control is at y=%.0f, want it in the header", control.Y)
 	}
-	launch, ok := tt.Find("启动模组版游戏")
+	launch, ok := tt.Find("启动游戏")
 	if !ok {
 		t.Fatal("the mods page does not show the launch button")
 	}

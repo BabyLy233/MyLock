@@ -12,44 +12,59 @@ import (
 	"github.com/BabyLy233/mylock/internal/overlay"
 )
 
-// launchRow starts the game, with the mods or without them.
+// launchRow is the global mods switch and the one launch button.
 //
-// Which of the two a launch is decides what the game loads, and the game is
-// told that in gameinfo.gi rather than by anything handed to Steam: a launch
-// with mods writes the directories this profile's mods are in, and one without
-// puts back what the game ships with. Both end the same way, in Steam being
-// asked to start the game.
+// The switch is the state, in gameinfo.gi as much as in the settings file:
+// off means the game loads no mods, from this button, from Steam, or after a
+// restart, until it is turned back on. The button only respects the switch;
+// there is no second, one-session way to start without mods any more.
 func (a *app) launchRow(c *ui.Context, s state) {
 	if s.install == nil {
 		return
 	}
 	t := c.Theme()
 	mods := a.installed()
-	// Nothing is started while the mods are being switched or the game's
-	// configuration is being written: both of those write that configuration
-	// too, and two writers at once would leave whichever finished last to say
-	// what the game loads.
+	// Nothing is started or switched while the mods are being switched or the
+	// game's configuration is being written: both of those write that
+	// configuration too, and two writers at once would leave whichever
+	// finished last to say what the game loads.
 	busy := s.launching || mods.reading || s.patching || s.gameRunning
+
+	enabled := !s.modsDisabled
+	launchTip := fmt.Sprintf("加载这 %d 个已启用的模组。", enabledCount(mods.list))
+	if s.modsDisabled {
+		launchTip = "以原版方式启动：不加载任何模组（「启用模组」开着时才会加载）。"
+	}
 
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Button(c, "启动原版游戏").
-				Tooltip("不加载任何模组：先把游戏配置改回它自带的样子，再交给 Steam。").
+			// Switch first and its caption after it, as the settings page's
+			// switches do: the caption is plain text beside the control.
+			ui.Switch(c, &enabled).
+				Label("启用模组").
+				Tooltip("开：游戏加载模组。关：游戏不加载任何模组，从 Steam 启动也一样，直到再打开。").
+				Disabled(busy || s.modsSwitching).
+				OnChange(func() { a.setModsEnabled(enabled) })
+			ui.Text(c, "启用模组")
+			ui.Button(c, "启动游戏").
+				Tooltip(launchTip).
 				Disabled(busy).
-				OnClick(func() { a.launch(true) })
-			ui.Button(c, "启动模组版游戏").
-				Tooltip(fmt.Sprintf("加载这 %d 个已启用的模组。", enabledCount(mods.list))).
-				Disabled(busy).
-				OnClick(func() { a.launch(false) })
-			if s.launching {
+				OnClick(func() { a.launch() })
+			if s.launching || s.modsSwitching {
 				ui.Spinner(c)
 			}
 		})
 		switch {
 		case s.launching:
 			ui.Text(c, "正在启动…").FontSize(12).TextColor(t.TextMuted)
+		case s.modsSwitching:
+			ui.Text(c, "正在更新游戏配置…").FontSize(12).TextColor(t.TextMuted)
 		case s.launchErr != "":
 			ui.Text(c, s.launchErr).FontSize(12).TextColor(t.Danger)
+		case s.modsToggleErr != "":
+			ui.Text(c, s.modsToggleErr).FontSize(12).TextColor(t.Danger)
+		case s.modsDisabled:
+			ui.Text(c, "模组已停用，游戏不会加载模组，直到把「启用模组」打开。").FontSize(12).TextColor(t.TextMuted)
 		// What the page says when the game is in the way comes before what an
 		// earlier session left behind: starting again is what the buttons are
 		// for, and it is what cannot be done.
@@ -67,16 +82,93 @@ func (a *app) launchRow(c *ui.Context, s state) {
 	})
 }
 
-// launch starts the game, with the mods or without them. It writes the game's
-// configuration and runs Steam's launcher, both of which are the disk's and
-// another process's, so it runs off the main thread.
-func (a *app) launch(vanilla bool) {
+// setModsEnabled turns the global switch. The write to gameinfo.gi is what
+// changes the state: the field (and the settings file) only follow a write
+// that landed, so a failure leaves the switch where it was and says why here,
+// in the launch row's error line.
+//
+// Turning off ends any one-shot vanilla session left over from before the
+// switch existed, so the game is not put back to loading mods when it exits;
+// turning on writes the current profile's paths back, rebuilding the
+// compatibility package the way the settings page's button does on its way.
+func (a *app) setModsEnabled(on bool) {
 	a.mu.Lock()
 	install, folder := a.install, a.profileFolder
+	busy := install == nil || a.launching || a.patching || a.reading || a.modsSwitching || a.gameRunning
+	already := on == !a.modsDisabled
+	if !busy && !already {
+		a.modsSwitching = true
+		a.modsToggleErr = ""
+	}
+	a.mu.Unlock()
+	if busy || already {
+		return
+	}
+	a.invalidate()
+
+	go func() {
+		// Asked again here rather than trusting the last look: the game can
+		// start between the click and the write, and it is the one thing that
+		// must not have its configuration changed underneath it.
+		var info game.GameInfo
+		var err error
+		if a.isGameRunning() {
+			err = errors.New("游戏正在运行，先退出游戏再切换模组。")
+		} else if on {
+			profile := profileFor(install, folder)
+			a.profileWriteMu.Lock()
+			a.refreshOverlay(install, profile)
+			info, err = a.writeModPaths(install, profile)
+			a.profileWriteMu.Unlock()
+		} else {
+			a.gameinfoMu.Lock()
+			if _, vanillaErr := install.PatchGameInfoVanilla(); vanillaErr != nil {
+				err = vanillaErr
+			} else {
+				info, err = install.ReadGameInfo()
+			}
+			a.gameinfoMu.Unlock()
+			a.bumpHealth()
+		}
+
+		var message string
+		if err != nil {
+			message = err.Error()
+		}
+		a.publish(func() {
+			a.mu.Lock()
+			a.modsSwitching = false
+			if err != nil {
+				// Rolled back by not moving: modsDisabled still says what
+				// gameinfo.gi holds, and the switch snaps back next frame.
+				a.modsToggleErr = message
+				a.mu.Unlock()
+				return
+			}
+			a.modsDisabled = !on
+			a.gameInfo, a.gameInfoErr = info, ""
+			a.blocked = ""
+			// Either direction supersedes a leftover one-shot session:
+			// off, because the game must stay vanilla; on, because the
+			// paths are written now.
+			a.clearVanillaSession()
+			a.mu.Unlock()
+			a.rememberSession()
+		})
+	}()
+}
+
+// launch starts the game the way the switch says. It writes the game's
+// configuration and runs Steam's launcher, both of which are the disk's and
+// another process's, so it runs off the main thread.
+func (a *app) launch() {
+	a.mu.Lock()
+	install, folder := a.install, a.profileFolder
+	vanilla := a.modsDisabled
 	// One launch at a time, and none while the mods are being switched: two
 	// writers of the game's configuration would leave whichever finished last
 	// to say what the game loads.
-	busy := install == nil || a.launching || a.reading || a.patching
+	busy := install == nil || a.launching || a.reading || a.patching || a.modsSwitching
 	if !busy {
 		a.launching = true
 		a.launchErr, a.launched = "", ""
@@ -130,10 +222,12 @@ func (a *app) launch(vanilla bool) {
 			a.launched = said
 			a.blocked = ""
 			a.restored, a.restoreErr = "", ""
-			// A launch without mods is followed until its game has come and
-			// gone, and then the mods are put back. One with mods is the
-			// configuration the game goes back to, so it cancels any waiting.
-			a.vanillaPending, a.vanillaSeen = vanilla, false
+			// A launch follows the switch, so it starts no one-shot session
+			// to restore from afterwards — and it cancels a leftover one
+			// from before the switch existed, whose game this launch is
+			// not. One loaded at startup is still followed by observeGame
+			// until the first launch or switch supersedes it.
+			a.vanillaPending, a.vanillaSeen = false, false
 			a.healthEpoch++
 			a.mu.Unlock()
 			// Written down as well, so that closing the app before the game
@@ -163,7 +257,9 @@ func (a *app) prepareLaunch(install *game.Install, profile addons.Profile, vanil
 			}
 		}
 		// A launch with mods writes what the settings page's button writes, and
-		// reports the state it left behind in the same way.
+		// reports the state it left behind in the same way. Through the
+		// guarded patch: a launch only gets here with the switch on, and the
+		// guard is what keeps a race from writing the paths back.
 		return a.patchGameInfo(install, profile)
 	}
 	a.gameinfoMu.Lock()

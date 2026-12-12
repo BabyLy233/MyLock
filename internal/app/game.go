@@ -39,6 +39,12 @@ func (a *app) observeGame(running bool) {
 	a.mu.Lock()
 	wasRunning := a.gameRunning
 	a.gameRunning = running
+	// A global switch-off ends any one-shot session: turning mods off clears
+	// the pending session where it happens, and this keeps a stale one from
+	// being followed if it somehow survives.
+	if a.modsDisabled {
+		a.vanillaPending, a.vanillaSeen = false, false
+	}
 	newlySeen := running && a.vanillaPending && !a.vanillaSeen
 	if newlySeen {
 		a.vanillaSeen = true
@@ -48,7 +54,7 @@ func (a *app) observeGame(running bool) {
 	// restoring the mods before it would load them in that launch. Once it has
 	// been seen, the game being gone is the session ending -- including one
 	// that ended while the app was closed.
-	restore := a.vanillaPending && a.vanillaSeen && !running
+	restore := a.vanillaPending && a.vanillaSeen && !running && !a.modsDisabled
 	install, folder := a.install, a.profileFolder
 	if restore {
 		// Forgotten before the write rather than after it, so that a look
@@ -91,6 +97,16 @@ func (a *app) observeGame(running bool) {
 // configuration after a session without mods has ended, so that the next
 // launch, from the app or from Steam, loads them again.
 func (a *app) restoreMods(install *game.Install, profile addons.Profile) {
+	// Turning mods off globally is not a session to restore from: the game
+	// stays vanilla until the user turns them back on. observeGame already
+	// keeps a disabled app from getting here; this is the same guard at the
+	// write itself.
+	a.mu.Lock()
+	disabled := a.modsDisabled
+	a.mu.Unlock()
+	if disabled {
+		return
+	}
 	// The game may have updated while it ran, so the package is rebuilt from
 	// the files as they are now before the paths are put back.
 	a.profileWriteMu.Lock()

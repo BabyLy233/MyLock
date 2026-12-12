@@ -64,7 +64,7 @@ func launchable(t *testing.T) (*app, *game.Install, ui.Tester) {
 	return a, install, show(t, a, install, profile)
 }
 
-// launch clicks one of the two buttons and waits for what it started.
+// launch clicks the launch button and waits for what it started.
 func launch(t *testing.T, a *app, tt ui.Tester, button string) {
 	t.Helper()
 	if err := tt.Click(button); err != nil {
@@ -74,16 +74,28 @@ func launch(t *testing.T, a *app, tt ui.Tester, button string) {
 	tt.Frame()
 }
 
-// The mods page is where the game is started from, so both ways of starting it
-// are offered there.
-func TestTheModsPageOffersBothLaunches(t *testing.T) {
+// turnModsOff flips the global switch off and waits for its write.
+func turnModsOff(t *testing.T, a *app) {
+	t.Helper()
+	a.setModsEnabled(false)
+	waitFor(t, "the mods to be switched off", func() bool { return !a.state().modsSwitching })
+}
+
+// The mods page is where the game is started from, and the global switch is
+// what decides whether it starts with mods: one button, one switch.
+func TestTheModsPageOffersTheSwitchAndOneLaunch(t *testing.T) {
 	a := newApp()
 	install, profile := fakeGame(t)
 	tt := show(t, a, install, profile)
 
-	for _, want := range []string{"启动原版游戏", "启动模组版游戏"} {
+	for _, want := range []string{"启用模组", "启动游戏"} {
 		if !tt.HasText(want) {
 			t.Errorf("the mods page does not offer %q: %q", want, tt.Texts())
+		}
+	}
+	for _, unwanted := range []string{"启动原版游戏", "启动模组版游戏"} {
+		if tt.HasText(unwanted) {
+			t.Errorf("the mods page still offers the one-session launch %q: %q", unwanted, tt.Texts())
 		}
 	}
 }
@@ -93,7 +105,7 @@ func TestTheModsPageOffersNoLaunchWithoutAGameDirectory(t *testing.T) {
 	a := newApp()
 	tt := ui.NewTester(a.view, 1280, 800)
 
-	if tt.HasText("启动模组版游戏") {
+	if tt.HasText("启动游戏") {
 		t.Errorf("the mods page offers to start a game it has not found: %q", tt.Texts())
 	}
 }
@@ -103,7 +115,7 @@ func TestTheModsPageOffersNoLaunchWithoutAGameDirectory(t *testing.T) {
 func TestLaunchingWithModsWritesTheModPaths(t *testing.T) {
 	a, install, tt := launchable(t)
 
-	launch(t, a, tt, "启动模组版游戏")
+	launch(t, a, tt, "启动游戏")
 
 	if !tt.HasText("游戏已交给 Steam 启动") {
 		t.Errorf("the page does not say the game was handed over: %q", tt.Texts())
@@ -120,12 +132,13 @@ func TestLaunchingWithModsWritesTheModPaths(t *testing.T) {
 	}
 }
 
-// Starting without mods is the one thing that turns them off: the game is put
-// back the way it shipped before Steam is asked for anything.
+// Starting with the switch off puts the game back the way it shipped before
+// Steam is asked for anything, and leaves the switch off afterwards.
 func TestLaunchingWithoutModsPutsTheGameBackToVanilla(t *testing.T) {
 	a, install, tt := launchable(t)
+	turnModsOff(t, a)
 
-	launch(t, a, tt, "启动原版游戏")
+	launch(t, a, tt, "启动游戏")
 
 	if !tt.HasText("这次不加载模组") {
 		t.Errorf("the page does not say the mods were left out: %q", tt.Texts())
@@ -157,7 +170,7 @@ func TestLaunchingHandsSteamTheGamesAddress(t *testing.T) {
 	install.SteamRoot = root
 	tt := show(t, a, install, profile)
 
-	launch(t, a, tt, "启动模组版游戏")
+	launch(t, a, tt, "启动游戏")
 
 	if got := handedOver(t, record); got != "steam://run/1422450//" {
 		t.Errorf("Steam was asked for %q, want the game's address", got)
@@ -173,7 +186,7 @@ func TestTheLaunchSaysWhySteamCouldNotBeAsked(t *testing.T) {
 	install.SteamRoot = root
 	tt := show(t, a, install, profile)
 
-	launch(t, a, tt, "启动模组版游戏")
+	launch(t, a, tt, "启动游戏")
 
 	if !tt.HasText("no handler for steam://") {
 		t.Errorf("the page does not say why the game did not start: %q", tt.Texts())
@@ -191,8 +204,14 @@ func TestLaunchingWithoutModsDoesNotWarnAboutDetachedMods(t *testing.T) {
 	if tt.HasText("游戏没有在加载模组目录") {
 		t.Fatalf("the warning is up before the launch: %q", tt.Texts())
 	}
+	turnModsOff(t, a)
+	tt.Frame()
+	// Off on purpose is said as off, not as something having broken.
+	if tt.HasText("游戏没有在加载模组目录") {
+		t.Fatalf("switching mods off warns about detached mods: %q", tt.Texts())
+	}
 
-	launch(t, a, tt, "启动原版游戏")
+	launch(t, a, tt, "启动游戏")
 	tt.Frame()
 
 	if !tt.HasText("这次不加载模组") {

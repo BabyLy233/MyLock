@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/BabyLy233/mylock/internal/config"
+	"github.com/BabyLy233/mylock/internal/game"
 )
 
 // The game holds the files a mod is made of, so the page offers no switch
@@ -49,7 +50,7 @@ func TestLaunchingIsRefusedWhileTheGameRuns(t *testing.T) {
 	a.observeGame(true)
 	tt.Frame()
 
-	a.launch(false)
+	a.launch()
 	waitFor(t, "the refused launch", func() bool { return !a.state().launching })
 	tt.Frame()
 
@@ -84,16 +85,27 @@ func TestTheLaunchNoticeGoesAwayWhenTheGameCloses(t *testing.T) {
 	}
 }
 
-// A launch without mods is followed until its game has come and gone, and then
-// the mods are put back, so the next launch from Steam loads them again.
-func TestAVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
+// leftoverVanilla puts the app in the state an older build left behind when it
+// was closed mid-session: a launch without mods is being followed, and its
+// game has not been seen yet. The game itself is vanilla, as that launch left
+// it.
+func leftoverVanilla(t *testing.T, a *app, install *game.Install) {
+	t.Helper()
+	if _, err := install.PatchGameInfoVanilla(); err != nil {
+		t.Fatal(err)
+	}
+	a.mu.Lock()
+	a.vanillaPending, a.vanillaSeen = true, false
+	a.mu.Unlock()
+}
+
+// A one-shot vanilla session written by an older build is still followed
+// once, on the terms it was written: mods come back when its game has been
+// seen and has gone.
+func TestAStartedVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
 	a, install, tt := launchable(t)
 	a.running = func() bool { return false }
-
-	launch(t, a, tt, "启动原版游戏")
-	if info, err := install.ReadGameInfo(); err != nil || info.ModPaths {
-		t.Fatalf("the vanilla launch did not turn the mods off: %+v, %v", info, err)
-	}
+	leftoverVanilla(t, a, install)
 
 	// The game comes up, and the mods stay off for as long as it runs.
 	a.observeGame(true)
@@ -110,7 +122,7 @@ func TestAVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !info.ModPaths || !info.Markers {
-		t.Errorf("the mods were not put back after the vanilla session: %+v", info)
+		t.Errorf("the mods were not put back after the vanilla session: %+v, %v", info, err)
 	}
 	if !tt.HasText("游戏已关闭，已恢复加载模组。") {
 		t.Errorf("the page does not say the mods are back: %q", tt.Texts())
@@ -123,23 +135,21 @@ func TestAVanillaSessionPutsTheModsBackWhenItEnds(t *testing.T) {
 // Closing the app in the middle of a vanilla session does not lose track of it:
 // the next run puts the mods back once the game is gone.
 func TestAVanillaSessionIsRememberedAcrossARestart(t *testing.T) {
-	a, install, tt := launchable(t)
+	a, install, _ := launchable(t)
 	path := settingsPath(t, a)
 	a.running = func() bool { return false }
-
-	launch(t, a, tt, "启动原版游戏")
+	leftoverVanilla(t, a, install)
 	a.observeGame(true)
 
-	cfg, err := config.Load(path)
-	if err != nil {
+	// The session in flight has been written down by the apps own plumbing,
+	// which is what a restart reads; write it the same way the save path did
+	// before the switch existed.
+	cfg := config.Config{GamePath: install.GamePath, VanillaPending: true, VanillaSeen: true}
+	if err := cfg.Save(path); err != nil {
 		t.Fatal(err)
-	}
-	if !cfg.VanillaPending || !cfg.VanillaSeen {
-		t.Fatalf("the session in flight was not written down: %+v", cfg)
 	}
 
 	// The app is closed and started again after the game has closed.
-	cfg.GamePath = install.GamePath
 	b := newApp()
 	b.configPath = path
 	b.running = func() bool { return false }
@@ -160,10 +170,9 @@ func TestAVanillaSessionIsRememberedAcrossARestart(t *testing.T) {
 // nothing running does not put the mods back: doing that would load them in
 // the very launch that asked for none.
 func TestAVanillaLaunchWaitsForItsGame(t *testing.T) {
-	a, install, tt := launchable(t)
+	a, install, _ := launchable(t)
 	a.running = func() bool { return false }
-
-	launch(t, a, tt, "启动原版游戏")
+	leftoverVanilla(t, a, install)
 
 	a.observeGame(false)
 	if info, err := install.ReadGameInfo(); err != nil || info.ModPaths {

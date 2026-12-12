@@ -247,6 +247,17 @@ type app struct {
 	// back to loading the mods.
 	vanillaPending bool
 	vanillaSeen    bool
+	// modsDisabled is the global switch in the launch row: while it is set the
+	// game is told to load none of this profile's mods, and no mod switch,
+	// install, update or profile change writes the mod directories back. It is
+	// the reverse of the persisted flag's default (see config.ModsDisabled),
+	// so a fresh app has mods on.
+	modsDisabled bool
+	// modsSwitching is set while that switch's write to gameinfo.gi is in
+	// flight, and modsToggleErr is why the last one did not take. A failed
+	// write leaves modsDisabled where it was.
+	modsSwitching bool
+	modsToggleErr string
 	// blocked is why the last switching or installing was not done, which is
 	// what a game that started in the meantime leaves behind. restored and
 	// restoreErr are what putting the mods back after a vanilla session came to.
@@ -314,6 +325,13 @@ type state struct {
 	// vanillaPending reports that the last launch was made without mods, so
 	// the paths missing from the game's configuration are on purpose.
 	vanillaPending bool
+	// modsDisabled is the global switch: the game loads no mods at all while
+	// it is set, and the missing mod paths are on purpose, as they are for a
+	// vanillaPending session. modsSwitching and modsToggleErr are that
+	// switch's write in flight, and why the last one did not take.
+	modsDisabled  bool
+	modsSwitching bool
+	modsToggleErr string
 	// blocked is why the last switching or installing was not done, and
 	// restored and restoreErr are what putting the mods back after a vanilla
 	// session came to.
@@ -684,8 +702,10 @@ func (a *app) modsPage(c *ui.Context) {
 		}
 		// Enabled mods that the game is not set up to load are the one thing
 		// the list cannot show by itself, and the one thing a game update
-		// causes without any other sign.
-		if enabled := enabledCount(mods.list); enabled > 0 && !s.gameInfo.ModPaths && !s.vanillaPending {
+		// causes without any other sign. With mods switched off globally the
+		// missing paths are the user's choice, which the launch row says
+		// instead.
+		if enabled := enabledCount(mods.list); enabled > 0 && !s.gameInfo.ModPaths && !s.vanillaPending && !s.modsDisabled {
 			ui.Text(c, fmt.Sprintf(
 				"游戏没有在加载模组目录，这 %d 个已启用的模组不会生效。到设置里点一下「应用模组路径」。",
 				enabled)).FontSize(12).TextColor(t.Danger)
@@ -1194,7 +1214,10 @@ func (a *app) removeMod(id string) {
 func (a *app) applyGameInfo() {
 	a.mu.Lock()
 	install, folder := a.install, a.profileFolder
-	busy := install == nil || a.patching || a.reading
+	// The switch guards this too, though its button is disabled while mods
+	// are off: an application in flight when the switch goes off must not
+	// write the paths back afterwards.
+	busy := install == nil || a.patching || a.reading || a.modsDisabled || a.modsSwitching
 	if !busy {
 		a.patching = true
 	}
@@ -1249,7 +1272,31 @@ func (a *app) applyGameInfo() {
 // the profile and the write of the file are kept together: two of them at once
 // could leave the file naming a set of paths that misses a mod switched on in
 // between.
+//
+// While mods are switched off globally this writes nothing: every caller is
+// something that changes a mod (a switch, an install, an update, a profile
+// change, a repair), and none of them may put the mod directories back behind
+// the switch's back. The change itself has already been made to the manifest
+// and the files, so the caller carries on and reports the configuration as it
+// stands, which is the game's own.
 func (a *app) patchGameInfo(install *game.Install, profile addons.Profile) (game.GameInfo, error) {
+	a.mu.Lock()
+	disabled := a.modsDisabled
+	a.mu.Unlock()
+	if disabled {
+		info, err := install.ReadGameInfo()
+		// The files changed all the same, so the health check's verdicts are
+		// stale either way.
+		a.bumpHealth()
+		return info, err
+	}
+	return a.writeModPaths(install, profile)
+}
+
+// writeModPaths is patchGameInfo without the global switch's guard, for the
+// one caller that is turning the switch on: at that moment the switch still
+// reads off, and this write is what turns it on.
+func (a *app) writeModPaths(install *game.Install, profile addons.Profile) (game.GameInfo, error) {
 	a.gameinfoMu.Lock()
 	info, err := patchGameInfo(install, profile)
 	a.gameinfoMu.Unlock()
@@ -1317,6 +1364,9 @@ func (a *app) gameInfoSection(c *ui.Context, s state) {
 			ui.Text(c, "先指定游戏目录。").TextColor(t.TextMuted)
 		case s.patching:
 			ui.Text(c, "正在应用…").TextColor(t.TextMuted)
+		case s.modsDisabled:
+			ui.Text(c, "模组已停用，游戏不会加载模组目录。在「模组管理」页打开「启用模组」即可恢复。").
+				TextColor(t.TextMuted)
 		case s.gameInfo.ModPaths:
 			ui.Text(c, "已应用，游戏会加载模组目录。").TextColor(t.TextMuted)
 			field(c, "gameinfo.gi", s.gameInfo.Path)
@@ -1338,8 +1388,12 @@ func (a *app) gameInfoSection(c *ui.Context, s state) {
 	if s.install != nil {
 		// In a row so the button takes its own width, as the ones below do.
 		ui.Row(c).Children(func() {
+			// Disabled while mods are switched off: applying would write the
+			// mod paths back while the switch still says off, which is the
+			// contradiction the section above spells out. Turning mods on in
+			// the launch row is what applies them.
 			ui.Button(c, "应用模组路径").
-				Disabled(s.patching || s.looking || s.gameRunning).
+				Disabled(s.patching || s.looking || s.gameRunning || s.modsDisabled).
 				OnClick(a.applyGameInfo)
 		})
 	}
@@ -1537,6 +1591,9 @@ func (a *app) state() state {
 		launched:                a.launched,
 		gameRunning:             a.gameRunning,
 		vanillaPending:          a.vanillaPending,
+		modsDisabled:            a.modsDisabled,
+		modsSwitching:           a.modsSwitching,
+		modsToggleErr:           a.modsToggleErr,
 		blocked:                 a.blocked,
 		restored:                a.restored,
 		restoreErr:              a.restoreErr,
@@ -1561,8 +1618,16 @@ func (a *app) state() state {
 // the first frame is drawn.
 func (a *app) start(cfg config.Config, cfgErr error) {
 	// A session the app was following when it last ended is picked up again,
-	// whether its game is still running or has closed in the meantime.
-	a.vanillaPending, a.vanillaSeen = cfg.VanillaPending, cfg.VanillaSeen
+	// whether its game is still running or has closed in the meantime. With
+	// mods switched off globally there is no session to follow: the switch
+	// is the state, and a leftover one-shot session from before it existed is
+	// dropped rather than restored once.
+	a.modsDisabled = cfg.ModsDisabled
+	if a.modsDisabled {
+		a.vanillaPending, a.vanillaSeen = false, false
+	} else {
+		a.vanillaPending, a.vanillaSeen = cfg.VanillaPending, cfg.VanillaSeen
+	}
 	a.profileFolder = cfg.ProfileFolder
 	a.allowMultipleSkins = cfg.AllowMultipleSkins
 	a.skipSkinConflictWarning = cfg.SkipSkinConflictWarning
@@ -1812,6 +1877,7 @@ func (a *app) saveSettingsFor(pinned, folder string) error {
 		FileserverLatencyMs:     maps.Clone(a.fileserverLatency),
 		VanillaPending:          a.vanillaPending,
 		VanillaSeen:             a.vanillaSeen,
+		ModsDisabled:            a.modsDisabled,
 		AllowMultipleSkins:      a.allowMultipleSkins,
 		SkipSkinConflictWarning: a.skipSkinConflictWarning,
 		Proxy:                   a.proxyConfig,

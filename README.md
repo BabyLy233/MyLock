@@ -110,8 +110,7 @@ curl -fsSL https://github.com/BabyLy233/MyLock/releases/latest/download/install.
 
 **启动游戏**
 
-- 「启动模组版游戏」写入当前 profile 的搜索路径后交给 Steam
-- 「启动原版游戏」把 `gameinfo.gi` 改回游戏自带的样子，退出后自动恢复模组
+- 「启用模组」总开关决定游戏加载不加载模组：开时「启动游戏」写入当前 profile 的搜索路径后交给 Steam；关时 `gameinfo.gi` 改回游戏自带的样子，从 Steam 启动也一样不加载模组，直到把开关打开
 - 支持 Steam 自动检测（会遍历所有库），也可以手动指定包含 `game/citadel` 的目录
 - Linux / macOS 上通过 Steam 的 Proton / Wine 启动 Windows 版游戏
 

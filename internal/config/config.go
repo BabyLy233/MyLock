@@ -55,6 +55,13 @@ type Config struct {
 	// ends, even if the app is restarted in between.
 	VanillaPending bool `json:"vanillaPending,omitempty"`
 	VanillaSeen    bool `json:"vanillaSeen,omitempty"`
+	// ModsDisabled is the global switch for loading mods at all: while it is
+	// set, gameinfo.gi carries the game's own search paths and nothing in the
+	// app writes the mod directories back, whichever mod is switched or
+	// installed. It is the reverse of an "enabled" flag on purpose: a settings
+	// file written before the switch existed has no field, and reads back as
+	// enabled, which is what those users already have.
+	ModsDisabled bool `json:"modsDisabled,omitempty"`
 	// AllowMultipleSkins lets one hero wear several skins at once. It is off by
 	// default, which is what keeps a hero's skins from fighting over the same
 	// files without the user asking.
