@@ -11,6 +11,9 @@ mygo_windows_*.syso
 mygo-update.key
 mygo-update.pub
 
+# Claude Code local state: skills are symlinked from .agents/, never tracked
+/.claude/
+
 # Editors / OS
 .DS_Store
 .idea/
