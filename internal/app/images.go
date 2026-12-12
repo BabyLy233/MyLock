@@ -76,6 +76,13 @@ type images struct {
 	// asked is what has been fetched or is being fetched, so that a picture is
 	// asked for once however many frames are drawn while it is on its way.
 	asked map[picture]bool
+	// failed is what could not be had at the size it was asked for: a 404, a
+	// refused connection, bytes that do not decode. A caller with a smaller
+	// picture to fall back on asks about this rather than waiting forever for
+	// one that is not coming. It is bounded by failedLimit and dropped whole
+	// when it grows past it, because a failed address costs one request to
+	// try again and the set is only there to keep a card from asking twice.
+	failed map[picture]bool
 	// inflight is how many fetches are running. A test waits for it to reach
 	// zero to read the cache once nothing is on its way to it.
 	inflight int
@@ -164,12 +171,43 @@ func (im *images) get(address string, at box, done func()) *ui.Bitmap {
 		im.mu.Lock()
 		if bitmap != nil {
 			im.keep(want, bitmap)
+			delete(im.failed, want)
+		} else {
+			im.markFailed(want)
 		}
 		im.inflight--
 		im.mu.Unlock()
 		done()
 	}()
 	return nil
+}
+
+// failedLimit bounds what failed holds. Past it the set is emptied rather than
+// grown: it only spares a card a second request, and a wrong "not failed" costs
+// one request where an unbounded set costs memory for the whole session.
+const failedLimit = 512
+
+// markFailed records a picture that could not be had, so that a caller holding
+// a smaller one to fall back on takes it instead of asking again. The caller
+// holds the lock.
+func (im *images) markFailed(want picture) {
+	if im.failed == nil {
+		im.failed = make(map[picture]bool)
+	}
+	if len(im.failed) >= failedLimit {
+		clear(im.failed)
+	}
+	im.failed[want] = true
+}
+
+// failedAt reports whether a picture is known not to exist at the room it would
+// be drawn in. It is what a card asks before falling back to a smaller picture:
+// a picture still on its way is not a failure, so the fallback is not asked for
+// while the better one may yet arrive.
+func (im *images) failedAt(address string, at box) bool {
+	im.mu.Lock()
+	defer im.mu.Unlock()
+	return im.failed[picture{address: address, at: at.sharper()}]
 }
 
 // sharper is the room a picture is kept for: the one it is shown in, in the

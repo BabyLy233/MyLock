@@ -30,10 +30,13 @@ type ModInfo struct {
 	Author string `json:"author,omitempty"`
 	// Version is the author's own, often empty.
 	Version string `json:"version,omitempty"`
-	// Thumb is the small picture a card shows, and Page is its page on the
-	// site. Either is empty when the API gave none.
-	Thumb string `json:"thumb,omitempty"`
-	Page  string `json:"page,omitempty"`
+	// Thumb is the small picture a card shows, ThumbLarge the card-sized one
+	// the site publishes beside it, and Page is its page on the site. Each is
+	// empty when the API gave none; a library written before ThumbLarge existed
+	// has only Thumb, which is what a card falls back to.
+	Thumb      string `json:"thumb,omitempty"`
+	ThumbLarge string `json:"thumbLarge,omitempty"`
+	Page       string `json:"page,omitempty"`
 	// Installed is when the app installed it. It is zero for one that was
 	// found already installed and only looked up.
 	Installed time.Time `json:"installed,omitzero"`

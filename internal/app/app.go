@@ -1039,6 +1039,69 @@ func (a *app) modWorkFor(mod addons.Mod, info config.ModInfo,
 // also what it is fetched for.
 var modPicture = box{W: 160, H: 90}
 
+// cardPictureAddress is the picture a card asks for: the card-sized one when
+// the library has it, the one derived from the small address otherwise, and the
+// small one when neither is there. Both are the same picture at two sizes, so a
+// fallback is a softer one and never a missing one.
+func cardPictureAddress(large, small string) string {
+	if large != "" {
+		return large
+	}
+	if derived := largePictureAddress(small); derived != "" {
+		return derived
+	}
+	return small
+}
+
+// largePictureAddress derives the card-sized address from the small one.
+//
+// The site publishes the two sizes of one picture as 220-<digits>_<hash>.<ext>
+// and 530-<digits>_<hash>.<ext>, side by side in one directory: the leading
+// segment is the size and everything after it names the file. That is the whole
+// of what is derived -- the same directory and the same name after the size --
+// and only for a file name of exactly that shape. Anything else returns "",
+// because guessing at an address is how a card ends up asking for something the
+// site never published. A mod installed before the library recorded the larger
+// picture is the case this exists for: its small address is all there is, and
+// the larger picture is one prefix away.
+func largePictureAddress(small string) string {
+	if small == "" {
+		return ""
+	}
+	slash := strings.LastIndex(small, "/")
+	dir, name := small[:slash+1], small[slash+1:]
+	rest, ok := strings.CutPrefix(name, "220-")
+	if !ok {
+		return ""
+	}
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 || digits >= len(rest) || rest[digits] != '_' || digits+1 == len(rest) {
+		return ""
+	}
+	return dir + "530-" + rest
+}
+
+// cardPicture is what a card draws: the card-sized picture, or the small one
+// once the card-sized one is known not to be there. A picture still on its way
+// is not a missing one, so the fallback is asked for only after the larger one
+// has failed -- not on every frame while it loads.
+func (a *app) cardPicture(large, small string, at box) string {
+	address := cardPictureAddress(large, small)
+	if address != "" && address != small && a.thumbnails.failedAt(address, at) {
+		return small
+	}
+	return address
+}
+
+// cardObjectPosition is where a card's picture is cropped from: the site
+// publishes screenshots at 5:4, and a card is wider than that, so Cover takes
+// the top and the bottom off. Ten percent down keeps a hero's head and a
+// title, leaving the crop at the bottom where it costs least.
+var cardObjectPosition = struct{ X, Y float32 }{0.5, 0.1}
+
 // listUpdateSlot is the room a list row keeps for its update button, taken by
 // a row with nothing to update as well, so the controls after it -- and the
 // health badge before them -- stand in the same place on every row.
@@ -1078,8 +1141,9 @@ func (a *app) modRow(c *ui.Context, r ui.ListRow, mod addons.Mod, info config.Mo
 			ui.Row(c).Width(float32(modPicture.W)).Height(float32(modPicture.H)).
 				Shrink(0).Background(t.Background).Radius(6).Clip().
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if bitmap := a.thumbnails.get(info.Thumb, modPicture, a.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+				if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modPicture), modPicture, a.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+						ObjectPosition(cardObjectPosition.X, 0.15)
 				} else if info.Thumb == "" {
 					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
 				}
@@ -1200,12 +1264,14 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 // instead of widening cards.
 const (
 	modCardMinWidth = 268
-	modCardHeight   = 280
+	modCardHeight   = 310
 )
 
 // modCardPicture is the room a grid card's picture is shown in, which is also
-// what it is fetched for.
-var modCardPicture = box{W: 240, H: 130}
+// what it is fetched for. It is 3:2 -- near the 5:4 the site publishes, so the
+// crop takes less of the picture than a shorter box did -- and a card draws it
+// from the top rather than from the middle.
+var modCardPicture = box{W: 240, H: 160}
 
 // modCard is one mod in the grid: its picture, the same summary the list shows,
 // and the actions that fit under it. The actions beyond the switch, the update
@@ -1232,8 +1298,9 @@ func (a *app) modCard(c *ui.Context, mod addons.Mod, info config.ModInfo,
 			ui.Row(c).WidthPercent(100).Height(float32(modCardPicture.H)).
 				Background(t.Background).Radius(6).Clip().
 				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if bitmap := a.thumbnails.get(info.Thumb, modCardPicture, a.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+				if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modCardPicture), modCardPicture, a.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
 				} else if info.Thumb == "" {
 					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
 				}

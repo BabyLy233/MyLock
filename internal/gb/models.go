@@ -52,10 +52,11 @@ type Submission struct {
 	// Either is the zero time when the API did not say.
 	Added   time.Time
 	Updated time.Time
-	// Thumb is a small image for a list, Image a larger one for a page. Either
-	// is empty when the author posted no picture.
-	Thumb string
-	Image string
+	// Thumb is a small image for a list, ThumbLarge the card-sized one, Image a
+	// larger one for a page. Each is empty when the author posted no picture.
+	Thumb      string
+	ThumbLarge string
+	Image      string
 	// HasFiles reports whether there is anything to download. A submission
 	// without files is one whose author has not uploaded yet.
 	HasFiles bool
@@ -151,12 +152,16 @@ type Profile struct {
 }
 
 // Image is one picture of a submission. Each is published at several sizes, and
-// the two kept are the ones the app asks for.
+// the three kept are the ones the app asks for.
 type Image struct {
-	// Thumb is the small picture a row of them shows, URL the whole one behind
-	// it. Either is empty when the author posted no picture at all.
-	Thumb string
-	URL   string
+	// Thumb is the small picture a row of pictures shows, Medium the one a card
+	// fills with, and URL the whole one behind them. Each is empty when the
+	// author posted no picture, or the site published no such size -- the site
+	// gives every size a name of its own, and a picture posted small may have
+	// only some of them.
+	Thumb  string
+	Medium string
+	URL    string
 }
 
 // File is one downloadable file of a submission. Most submissions carry
@@ -280,7 +285,7 @@ func (r profileJSON) profile(kind Kind, id int) Profile {
 		NSFW:        r.Visibility == "warn" || r.Visibility == "hide",
 	}
 	if images := r.Preview.images(); len(images) > 0 {
-		s.Thumb, s.Image = images[0].Thumb, images[0].URL
+		s.Thumb, s.ThumbLarge, s.Image = images[0].Thumb, images[0].Medium, images[0].URL
 	}
 	return Profile{
 		Submission: s,
@@ -296,21 +301,35 @@ func (r profileJSON) profile(kind Kind, id int) Profile {
 // both carry in the same shape.
 type previewMediaJSON struct {
 	Images []struct {
-		Base  string `json:"_sBaseUrl"`
-		File  string `json:"_sFile"`
-		Small string `json:"_sFile220"`
+		Base string `json:"_sBaseUrl"`
+		File string `json:"_sFile"`
+		// The site publishes each picture at a handful of named sizes. A card
+		// is 480 pixels wide on a display of two per DIP, which the 220-wide
+		// small one cannot fill: it was drawn enlarged and soft. The 530 one
+		// covers the card, and the whole picture is still there for the viewer.
+		Small  string `json:"_sFile220"`
+		Medium string `json:"_sFile530"`
 	} `json:"_aImages"`
 }
 
-// images converts them. Each is published at several sizes, and the two kept
-// are the small one a row of pictures shows and the whole one behind it.
+// images converts them. Each is published at several sizes, and the three kept
+// are the small one a row of pictures shows, the medium one a card fills with,
+// and the whole one behind them.
 func (m previewMediaJSON) images() []Image {
 	images := make([]Image, 0, len(m.Images))
 	for _, i := range m.Images {
-		image := Image{Thumb: imageURL(i.Base, i.Small), URL: imageURL(i.Base, i.File)}
-		// A picture published at one size only is its own small one.
+		image := Image{
+			Thumb:  imageURL(i.Base, i.Small),
+			Medium: imageURL(i.Base, i.Medium),
+			URL:    imageURL(i.Base, i.File),
+		}
+		// A picture published at one size only is its own small one, and a
+		// card that has no medium one keeps the small one it always had.
 		if image.Thumb == "" {
 			image.Thumb = image.URL
+		}
+		if image.Medium == "" {
+			image.Medium = image.Thumb
 		}
 		images = append(images, image)
 	}
@@ -341,7 +360,7 @@ func (r submissionJSON) submission() Submission {
 	// listings do it. Each is published at several sizes, and the list wants
 	// the small one where a page wants the large.
 	if images := r.PreviewMedia.images(); len(images) > 0 {
-		s.Thumb, s.Image = images[0].Thumb, images[0].URL
+		s.Thumb, s.ThumbLarge, s.Image = images[0].Thumb, images[0].Medium, images[0].URL
 	}
 	return s
 }

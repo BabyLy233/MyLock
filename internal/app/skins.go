@@ -242,15 +242,23 @@ func (s *skinsPage) heroSkins(c *ui.Context, rows []heroRow, reading bool) {
 			ui.Text(c, "这个角色还没有安装皮肤。").TextColor(t.TextMuted)
 			return
 		}
-		ui.GridView(c, &s.grid, len(chosen.skins), 200, 250, func(i int) {
+		ui.GridView(c, &s.grid, len(chosen.skins), skinCellWidth, skinCellHeight, func(i int) {
 			s.skinCard(c, chosen, chosen.skins[i], reading)
 		}).Grow(1)
 	})
 }
 
 // skinPicture is the room a skin card's picture is shown in, which is also what
-// it is fetched for.
-var skinPicture = box{W: 200, H: 130}
+// it is fetched for. It is 3:2, the shape the site's 5:4 screenshots crop to
+// least, and like a card it draws them from the top.
+var skinPicture = box{W: 200, H: 133}
+
+// The skins grid's cells: as wide as a picture, and tall enough for it, the
+// name, the state and the row of buttons under them.
+const (
+	skinCellWidth  = 200
+	skinCellHeight = 254
+)
 
 // heroPicture is the room a hero's portrait is fetched for: the circle an
 // avatar draws it in, a little wider than the avatar itself so that the edges
@@ -264,8 +272,9 @@ func (s *skinsPage) skinCard(c *ui.Context, row heroRow, entry skinEntry, readin
 	ui.Column(c).Fill().Gap(6).Children(func() {
 		ui.Row(c).WidthPercent(100).Height(float32(skinPicture.H)).
 			Background(t.Surface).Radius(8).Clip().Children(func() {
-			if bitmap := s.app.thumbnails.get(entry.info.Thumb, skinPicture, s.app.invalidate); bitmap != nil {
-				ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+			if bitmap := s.app.thumbnails.get(s.app.cardPicture(entry.info.ThumbLarge, entry.info.Thumb, skinPicture), skinPicture, s.app.invalidate); bitmap != nil {
+				ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+					ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
 			}
 		})
 		ui.Text(c, entry.name).Bold().MaxLines(1).Ellipsis("…")

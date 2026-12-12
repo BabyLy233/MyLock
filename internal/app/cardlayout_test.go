@@ -124,6 +124,13 @@ func TestAGridCardAtItsNarrowestHoldsAllFourActions(t *testing.T) {
 			t.Errorf("w=%d: the card's content runs %.1f past its top, its height is %d",
 				width, grew, modCardHeight)
 		}
+		// The cover is the height the picture is fetched for: the name starts
+		// one gap below it, and the checkbox sits four into it from the top.
+		// Layout rounds to whole pixels, so the sum may be a pixel off.
+		if cover := name.Y - checkbox.Y + 4; cover < float32(modCardPicture.H)-1 || cover > float32(modCardPicture.H)+1 {
+			t.Errorf("w=%d: the cover is %.0f tall, want the %d the picture is fetched for",
+				width, cover, modCardPicture.H)
+		}
 	}
 }
 

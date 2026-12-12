@@ -720,7 +720,7 @@ func (s *store) list(c *ui.Context, state shown) {
 		ui.Text(c, state.err).TextColor(t.Danger)
 	}
 
-	ui.GridView(c, &s.grid, len(state.items), 200, 250, func(i int) {
+	ui.GridView(c, &s.grid, len(state.items), storeCellWidth, storeCellHeight, func(i int) {
 		s.card(c, state.items[i], i)
 	}).Grow(1)
 
@@ -731,7 +731,14 @@ func (s *store) list(c *ui.Context, state shown) {
 // is fetched for. The grid's cells are at least as wide as this, and a picture
 // fetched for the smallest of them is no worse for the wider ones, which scale
 // it down.
-var cardPicture = box{W: 200, H: 130}
+var cardPicture = box{W: 200, H: 133}
+
+// The store grid's cells: as wide as a picture, and tall enough for it, the name
+// and the line under it.
+const (
+	storeCellWidth  = 200
+	storeCellHeight = 254
+)
 
 // card is one mod in the grid: its picture, its name, and enough about it to
 // tell it from the ones beside it. Clicking it opens it.
@@ -741,8 +748,9 @@ func (s *store) card(c *ui.Context, mod gb.Submission, item int) {
 		ui.Row(c).WidthPercent(100).Height(float32(cardPicture.H)).Background(t.Surface).Radius(8).Clip().Children(func() {
 			// A picture that has not arrived yet is nothing at all: the card is
 			// drawn without it, and the window is redrawn when it comes.
-			if bitmap := s.app.thumbnails.get(mod.Thumb, cardPicture, s.app.invalidate); bitmap != nil {
-				ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+			if bitmap := s.app.thumbnails.get(s.app.cardPicture(mod.ThumbLarge, mod.Thumb, cardPicture), cardPicture, s.app.invalidate); bitmap != nil {
+				ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+					ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
 			}
 		})
 		ui.Text(c, mod.Name).Bold().MaxLines(1).Ellipsis("…")

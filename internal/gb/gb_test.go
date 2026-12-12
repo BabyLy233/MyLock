@@ -61,7 +61,8 @@ const recordJSON = `{
 		"_sType": "screenshot",
 		"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods",
 		"_sFile": "6988989395e38.jpg",
-		"_sFile220": "220-90_6988989395e38.jpg"
+		"_sFile220": "220-90_6988989395e38.jpg",
+		"_sFile530": "530-424_6988989395e38.jpg"
 	}]},
 	"_nLikeCount": 569,
 	"_nViewCount": 210597,
@@ -116,6 +117,10 @@ func TestBrowseReadsAPage(t *testing.T) {
 	// splits each address in two.
 	if want := "https://images.gamebanana.com/img/ss/mods/220-90_6988989395e38.jpg"; got.Thumb != want {
 		t.Errorf("Thumb = %q, want %q", got.Thumb, want)
+	}
+	// The card-sized one is between the two, and is what a card fills with.
+	if want := "https://images.gamebanana.com/img/ss/mods/530-424_6988989395e38.jpg"; got.ThumbLarge != want {
+		t.Errorf("ThumbLarge = %q, want %q", got.ThumbLarge, want)
 	}
 	if want := "https://images.gamebanana.com/img/ss/mods/6988989395e38.jpg"; got.Image != want {
 		t.Errorf("Image = %q, want %q", got.Image, want)
@@ -594,7 +599,8 @@ func TestProfileReadsASubmissionsPage(t *testing.T) {
 					{
 						"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods",
 						"_sFile": "6988989395e38.jpg",
-						"_sFile220": "220-90_6988989395e38.jpg"
+						"_sFile220": "220-90_6988989395e38.jpg",
+						"_sFile530": "530-424_6988989395e38.jpg"
 					},
 					{
 						"_sBaseUrl": "https://images.gamebanana.com/img/ss/mods",
@@ -660,20 +666,28 @@ func TestProfileReadsASubmissionsPage(t *testing.T) {
 		t.Errorf("Submission.Thumb = %q, want %q", submission.Thumb, want)
 	}
 
-	// A picture is published at several sizes, and the two kept are the small
-	// one a row shows and the whole one behind it. One published at a single
-	// size is its own small one.
+	// A picture is published at several sizes, and the three kept are the small
+	// one a row shows, the card-sized one, and the whole one behind them. One
+	// published at a single size is its own small one.
 	if len(profile.Images) != 2 {
 		t.Fatalf("the page holds %d pictures, want 2", len(profile.Images))
 	}
 	if got, want := profile.Images[0].Thumb, "https://images.gamebanana.com/img/ss/mods/220-90_6988989395e38.jpg"; got != want {
 		t.Errorf("Thumb = %q, want %q", got, want)
 	}
+	if got, want := profile.Images[0].Medium, "https://images.gamebanana.com/img/ss/mods/530-424_6988989395e38.jpg"; got != want {
+		t.Errorf("Medium = %q, want %q", got, want)
+	}
 	if got, want := profile.Images[0].URL, "https://images.gamebanana.com/img/ss/mods/6988989395e38.jpg"; got != want {
 		t.Errorf("URL = %q, want %q", got, want)
 	}
 	if got, want := profile.Images[1].Thumb, profile.Images[1].URL; got != want {
 		t.Errorf("a picture with no small size reads as %q, want %q", got, want)
+	}
+	// The second picture has no card-sized one either, and falls back to the
+	// small one rather than to nothing.
+	if got, want := profile.Images[1].Medium, profile.Images[1].Thumb; got != want {
+		t.Errorf("a picture with no medium size reads as %q, want %q", got, want)
 	}
 
 	files := profile.Files

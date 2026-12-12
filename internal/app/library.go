@@ -24,6 +24,7 @@ func modInfoFromSubmission(s gb.Submission, installed time.Time) config.ModInfo 
 		Author:      s.Author,
 		Version:     s.Version,
 		Thumb:       s.Thumb,
+		ThumbLarge:  s.ThumbLarge,
 		Page:        s.Page(),
 		Installed:   installed,
 	}
