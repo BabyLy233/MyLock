@@ -327,6 +327,25 @@ func (s *skinsPage) skinCard(c *ui.Context, row heroRow, entry skinEntry, readin
 						chip(c, "穿着中", toneSuccess, "这个角色正在使用这套皮肤。")
 					})
 				}
+				ui.Box(c).Absolute().Top(6).Right(6).Children(func() {
+					del := ui.ButtonBase(c).Size(28, 28).Radius(8).Center().
+						Background(t.Surface).
+						Label("删除 " + entry.mod.ID).
+						Tooltip("删除").
+						Disabled(disabled).
+						OnClick(func() { s.deleteAsk = entry.mod.ID })
+					if del.Hovered() {
+						del.Background(t.Danger.Mix(t.Surface, 0.9))
+					}
+					del.Transition(quickTransition)
+					del.Children(func() {
+						color := t.TextMuted
+						if del.Hovered() {
+							color = t.Danger
+						}
+						ui.Icon(c, iconTrash()).Size(14, 14).TextColor(color)
+					})
+				})
 			})
 		ui.Column(c).FillWidth().Grow(1).Padding(10).Gap(4).Children(func() {
 			ui.Text(c, entry.name).FontSize(14).Bold().MaxLines(1).Ellipsis("…")
@@ -356,9 +375,6 @@ func (s *skinsPage) skinCard(c *ui.Context, row heroRow, entry skinEntry, readin
 						OnClick(func() { s.app.openInStore(kind, id) })
 					original.Children(func() { actionIcon(c, iconStore, "原帖") })
 				}
-				ui.Spacer(c)
-				dangerIconButton(c, iconTrash, "删除 "+entry.mod.ID, "删除",
-					func() { s.deleteAsk = entry.mod.ID }).Disabled(disabled)
 			})
 		})
 	})
