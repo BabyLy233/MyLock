@@ -1,0 +1,82 @@
+---
+import Icon from './Icon.astro';
+import WheelMark from './WheelMark.astro';
+import {
+  gamebananaUrl,
+  mygoUrl,
+  originalProjectUrl,
+  releasesUrl,
+  repoUrl,
+  version,
+} from '../data/site';
+---
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="site-footer__ornament" aria-hidden="true">
+      <span></span>
+      <WheelMark class="site-footer__wheel" />
+      <span></span>
+    </div>
+
+    <div class="site-footer__grid">
+      <div class="site-footer__brand">
+        <a class="brand" href="#top" aria-label="MyLock 首页">
+          <img class="brand__icon" src="/app-icon.webp" alt="" width="40" height="40" />
+          <span class="brand__name">MyLock</span>
+        </a>
+        <p>
+          Deadlock 的模组管理器，用 Go 和 Mygo 写的原生桌面应用。当前版本 {version}，以 GPL-3.0
+          分发。
+        </p>
+      </div>
+
+      <nav class="site-footer__col" aria-label="页内链接">
+        <h2>页面</h2>
+        <a href="#features">功能</a>
+        <a href="#preview">界面预览</a>
+        <a href="#download">下载</a>
+        <a href="#changelog">更新记录</a>
+        <a href="#credits">致谢</a>
+      </nav>
+
+      <nav class="site-footer__col" aria-label="相关链接">
+        <h2>链接</h2>
+        <a href={repoUrl} target="_blank" rel="noopener noreferrer">
+          GitHub 仓库
+          <Icon name="external-link" size={13} />
+        </a>
+        <a href={releasesUrl} target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href={gamebananaUrl} target="_blank" rel="noopener noreferrer">GameBanana</a>
+        <a href={originalProjectUrl} target="_blank" rel="noopener noreferrer">Tauri 原版</a>
+      </nav>
+
+      <div class="site-footer__col">
+        <h2>外观</h2>
+        <div class="theme-options" role="group" aria-label="主题">
+          <button type="button" data-theme-set="system" aria-pressed="true">
+            <Icon name="monitor" size={15} />
+            跟随系统
+          </button>
+          <button type="button" data-theme-set="light" aria-pressed="false">
+            <Icon name="sun" size={15} />
+            浅色
+          </button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">
+            <Icon name="moon" size={15} />
+            深色
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="site-footer__legal">
+      <p>
+        © 2026 BabyLy233 · <a href={`${repoUrl}/blob/main/LICENSE`} target="_blank" rel="noopener noreferrer">GPL-3.0</a>
+      </p>
+      <p>
+        非官方工具，与 Valve 无关。Deadlock 是 Valve Corporation 的商标。界面框架 <a href={mygoUrl} target="_blank" rel="noopener noreferrer">Mygo</a>。
+      </p>
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,75 @@
+---
+import Icon from './Icon.astro';
+import { repoUrl, version } from '../data/site';
+
+const links = [
+  { href: '#features', label: '功能' },
+  { href: '#preview', label: '界面预览' },
+  { href: '#changelog', label: '更新记录' },
+];
+---
+
+<header class="site-header">
+  <div class="container site-header__inner">
+    <a class="brand" href="#top" aria-label="MyLock 首页">
+      <img class="brand__icon" src="/app-icon.webp" alt="" width="38" height="38" />
+      <span class="brand__name">MyLock</span>
+      <span class="brand__meta">v{version}</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主要导航">
+      {
+        links.map((link) => (
+          <a href={link.href}>{link.label}</a>
+        ))
+      }
+    </nav>
+
+    <div class="site-header__actions">
+      <a
+        class="icon-button"
+        href={repoUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="在 GitHub 查看源码"
+        title="GitHub"
+      >
+        <Icon name="github" size={18} />
+      </a>
+      <button
+        type="button"
+        class="icon-button theme-toggle"
+        data-theme-toggle
+        aria-label="主题：跟随系统（点击切换）"
+        title="主题：跟随系统"
+      >
+        <Icon name="monitor" size={18} class="icon icon-system" />
+        <Icon name="sun" size={18} class="icon icon-light" />
+        <Icon name="moon" size={18} class="icon icon-dark" />
+      </button>
+      <a class="btn btn--primary btn--sm header-download" href="#download">下载</a>
+      <button
+        type="button"
+        class="icon-button nav-toggle"
+        data-nav-toggle
+        aria-expanded="false"
+        aria-controls="mobile-nav"
+        aria-label="打开导航菜单"
+      >
+        <Icon name="menu" size={20} class="icon-menu" />
+        <Icon name="x" size={20} class="icon-x" />
+      </button>
+    </div>
+  </div>
+
+  <nav id="mobile-nav" class="mobile-nav" aria-label="移动端导航" hidden>
+    <div class="container mobile-nav__inner">
+      {links.map((link) => <a href={link.href}>{link.label}</a>)}
+      <a href="#download" data-nav-download>下载</a>
+      <a href={repoUrl} target="_blank" rel="noopener noreferrer">
+        GitHub
+        <Icon name="external-link" size={14} />
+      </a>
+    </div>
+  </nav>
+</header>

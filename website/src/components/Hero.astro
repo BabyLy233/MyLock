@@ -1,0 +1,61 @@
+---
+import Icon from './Icon.astro';
+import ScreenshotSlot from './ScreenshotSlot.astro';
+import WheelMark from './WheelMark.astro';
+import { repoUrl, version } from '../data/site';
+---
+
+<section class="hero" id="top">
+  <WheelMark class="hero__wheel" />
+  <div class="container hero__inner">
+    <div class="hero__copy">
+      <p class="eyebrow">Deadlock 模组管理器</p>
+      <h1 class="hero__title">
+        Deadlock 模组，<br />
+        <span class="hero__title-accent">浏览、安装、修复。</span>
+      </h1>
+      <p class="hero__lede">
+        MyLock 从 GameBanana 浏览和安装皮肤、音效与数据模组，写好 VPK 和
+        <code>gameinfo.gi</code> 再交给 Steam 启动。自动检查兼容性、修复旧模组，界面由 Mygo
+        原生绘制，不加载网页。
+      </p>
+      <div class="hero__actions">
+        <a class="btn btn--primary btn--lg" href="#download">
+          <Icon name="download" size={18} />
+          下载 MyLock
+        </a>
+        <a class="btn btn--ghost btn--lg" href={repoUrl} target="_blank" rel="noopener noreferrer">
+          <Icon name="github" size={18} />
+          在 GitHub 查看
+        </a>
+      </div>
+      <dl class="hero__facts">
+        <div>
+          <dt>当前版本</dt>
+          <dd>v{version}</dd>
+        </div>
+        <div>
+          <dt>平台</dt>
+          <dd>Windows · Linux</dd>
+        </div>
+        <div>
+          <dt>许可证</dt>
+          <dd>GPL-3.0</dd>
+        </div>
+      </dl>
+    </div>
+
+    <div class="hero__visual">
+      <div class="hero__frame">
+        <ScreenshotSlot
+          src="/screenshots/hero.png"
+          alt="MyLock 模组管理界面"
+          caption="模组管理：总开关、状态栏与模组卡片"
+          index="01"
+          aspect="16 / 10"
+          priority
+        />
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,28 @@
+---
+import Base from '../layouts/Base.astro';
+import Header from '../components/Header.astro';
+import Hero from '../components/Hero.astro';
+import Features from '../components/Features.astro';
+import Screenshots from '../components/Screenshots.astro';
+import Download from '../components/Download.astro';
+import Changelog from '../components/Changelog.astro';
+import Acknowledgements from '../components/Acknowledgements.astro';
+import Footer from '../components/Footer.astro';
+
+const title = 'MyLock — Deadlock 模组管理器';
+const description =
+  'MyLock 从 GameBanana 浏览和安装 Deadlock 模组，写好 VPK 与 gameinfo.gi 交给 Steam 启动，并自动检查兼容性、修复旧模组。原生 Go + Mygo 桌面应用，支持 Windows 与 Linux。';
+---
+
+<Base title={title} description={description}>
+  <Header />
+  <main id="main">
+    <Hero />
+    <Features />
+    <Screenshots />
+    <Download />
+    <Changelog />
+    <Acknowledgements />
+  </main>
+  <Footer />
+</Base>

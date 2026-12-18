@@ -1,0 +1,255 @@
+---
+import '@fontsource-variable/oswald';
+import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+import { version } from '../data/site';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+---
+
+<!doctype html>
+<html lang="zh-CN" data-version={version}>
+  <head>
+    <meta charset="utf-8" />
+    <script is:inline>
+      (() => {
+        try {
+          const stored = localStorage.getItem('mylock-theme');
+          const mode = stored === 'light' || stored === 'dark' ? stored : 'system';
+          const root = document.documentElement;
+          root.dataset.themeMode = mode;
+          if (mode !== 'system') root.dataset.theme = mode;
+        } catch {}
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="generator" content={Astro.generator} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3eee3" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0f0f" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/app-icon.png" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到主要内容</a>
+    <slot />
+
+    <script>
+      type ThemeMode = 'system' | 'light' | 'dark';
+
+      const root = document.documentElement;
+      const THEME_KEY = 'mylock-theme';
+      const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+      function getThemeMode(): ThemeMode {
+        const mode = root.dataset.themeMode;
+        return mode === 'light' || mode === 'dark' ? mode : 'system';
+      }
+
+      function syncThemeColor(mode: ThemeMode) {
+        const resolved = mode === 'system' ? (darkQuery.matches ? 'dark' : 'light') : mode;
+        document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => meta.remove());
+        const meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        meta.content = resolved === 'dark' ? '#0b0f0f' : '#f3eee3';
+        document.head.append(meta);
+      }
+
+      function applyTheme(mode: ThemeMode) {
+        root.dataset.themeMode = mode;
+        if (mode === 'system') {
+          delete root.dataset.theme;
+        } else {
+          root.dataset.theme = mode;
+        }
+        document.querySelectorAll<HTMLButtonElement>('[data-theme-set]').forEach((button) => {
+          button.setAttribute('aria-pressed', String(button.dataset.themeSet === mode));
+        });
+        const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
+        if (toggle) {
+          const label = { system: '跟随系统', light: '浅色', dark: '深色' }[mode];
+          toggle.setAttribute('aria-label', `主题：${label}（点击切换）`);
+          toggle.title = `主题：${label}`;
+        }
+        syncThemeColor(mode);
+      }
+
+      function setThemeMode(mode: ThemeMode) {
+        try {
+          localStorage.setItem(THEME_KEY, mode);
+        } catch {
+          /* 隐私模式下存不了，本次切换仍然生效 */
+        }
+        applyTheme(mode);
+      }
+
+      applyTheme(getThemeMode());
+
+      document
+        .querySelector<HTMLButtonElement>('[data-theme-toggle]')
+        ?.addEventListener('click', () => {
+          const order: ThemeMode[] = ['system', 'light', 'dark'];
+          const next = order[(order.indexOf(getThemeMode()) + 1) % order.length];
+          setThemeMode(next);
+        });
+
+      document.querySelectorAll<HTMLButtonElement>('[data-theme-set]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const mode = button.dataset.themeSet;
+          if (mode === 'system' || mode === 'light' || mode === 'dark') setThemeMode(mode);
+        });
+      });
+
+      darkQuery.addEventListener('change', () => {
+        if (getThemeMode() === 'system') syncThemeColor('system');
+      });
+
+      // 移动端导航
+      const navToggle = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
+      const mobileNav = document.getElementById('mobile-nav');
+
+      function setNavOpen(open: boolean) {
+        if (!navToggle || !mobileNav) return;
+        navToggle.setAttribute('aria-expanded', String(open));
+        navToggle.setAttribute('aria-label', open ? '关闭导航菜单' : '打开导航菜单');
+        mobileNav.hidden = !open;
+      }
+
+      navToggle?.addEventListener('click', () => {
+        setNavOpen(navToggle.getAttribute('aria-expanded') !== 'true');
+      });
+
+      mobileNav?.querySelectorAll('a').forEach((link) => {
+        link.addEventListener('click', () => setNavOpen(false));
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && navToggle?.getAttribute('aria-expanded') === 'true') {
+          setNavOpen(false);
+          navToggle.focus();
+        }
+      });
+
+      window.matchMedia('(min-width: 881px)').addEventListener('change', (event) => {
+        if (event.matches) setNavOpen(false);
+      });
+
+      // 下载区：系统与架构切换
+      const downloads = document.querySelector<HTMLElement>('[data-downloads]');
+      if (downloads) {
+        const baseUrl = downloads.dataset.base ?? '';
+        const tabs = Array.from(downloads.querySelectorAll<HTMLButtonElement>('[data-os-tab]'));
+        const panels = Array.from(downloads.querySelectorAll<HTMLElement>('[data-os-panel]'));
+
+        const selectOs = (os: string, moveFocus = false) => {
+          for (const tab of tabs) {
+            const active = tab.dataset.osTab === os;
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+            if (active && moveFocus) tab.focus();
+          }
+          for (const panel of panels) panel.hidden = panel.dataset.osPanel !== os;
+        };
+
+        tabs.forEach((tab, index) => {
+          tab.addEventListener('click', () => selectOs(tab.dataset.osTab ?? ''));
+          tab.addEventListener('keydown', (event) => {
+            let next = index;
+            if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            else return;
+            event.preventDefault();
+            selectOs(tabs[next].dataset.osTab ?? '', true);
+          });
+        });
+
+        const archHints: Record<string, string> = {
+          amd64: '普通 Intel / AMD 电脑',
+          arm64: 'ARM 设备（骁龙本、ARM 服务器等）',
+        };
+
+        for (const panel of panels) {
+          const archButtons = Array.from(
+            panel.querySelectorAll<HTMLButtonElement>('[data-arch-option]'),
+          );
+
+          const selectArch = (arch: string) => {
+            for (const button of archButtons) {
+              button.setAttribute('aria-pressed', String(button.dataset.archOption === arch));
+            }
+            const hint = panel.querySelector<HTMLElement>('[data-arch-hint]');
+            if (hint) hint.textContent = archHints[arch] ?? '';
+            for (const link of panel.querySelectorAll<HTMLAnchorElement>('[data-download-link]')) {
+              const template = link.dataset.assetTemplate;
+              if (!template) continue;
+              const filename = template
+                .replaceAll('{version}', root.dataset.version ?? '')
+                .replaceAll('{arch}', arch);
+              link.href = baseUrl + filename;
+              const name = link
+                .closest('[data-download-item]')
+                ?.querySelector<HTMLElement>('[data-asset-name]');
+              if (name) name.textContent = filename;
+            }
+          };
+
+          archButtons.forEach((button) => {
+            button.addEventListener('click', () =>
+              selectArch(button.dataset.archOption ?? 'amd64'),
+            );
+          });
+          selectArch('amd64');
+        }
+
+        if (/Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent)) {
+          selectOs('linux');
+        }
+      }
+
+      // 复制安装命令
+      document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((button) => {
+        let timer: number | undefined;
+        button.addEventListener('click', async () => {
+          const target = document.getElementById(button.dataset.copyTarget ?? '');
+          const text = target?.textContent?.trim() ?? '';
+          if (!text) return;
+
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const helper = document.createElement('textarea');
+            helper.value = text;
+            helper.setAttribute('readonly', '');
+            helper.style.position = 'fixed';
+            helper.style.opacity = '0';
+            document.body.append(helper);
+            helper.select();
+            const legacy = document as unknown as { execCommand?: (commandId: string) => boolean };
+            legacy.execCommand?.('copy');
+            helper.remove();
+          }
+
+          const label = button.querySelector<HTMLElement>('[data-copy-label]');
+          const original = label?.textContent ?? '';
+          button.dataset.copied = 'true';
+          if (label) label.textContent = '已复制';
+          window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            delete button.dataset.copied;
+            if (label) label.textContent = original;
+          }, 1800);
+        });
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,40 @@
+---
+import ScreenshotSlot from './ScreenshotSlot.astro';
+---
+
+<section class="section preview" id="preview">
+  <div class="container">
+    <header class="section-head">
+      <p class="eyebrow">界面预览</p>
+      <h2 class="section-title">界面就在应用里</h2>
+      <p class="section-lede">
+        从模组商店到角色皮肤和兼容性窗口，界面与明暗主题都在同一个应用里完成，不加载网页。
+      </p>
+    </header>
+
+    <div class="preview__grid">
+      <ScreenshotSlot
+        class="preview__wide"
+        src="/screenshots/store.png"
+        alt="模组商店详情页"
+        caption="模组商店：作者说明、截图与文件列表"
+        index="02"
+        aspect="16 / 9"
+      />
+      <ScreenshotSlot
+        src="/screenshots/skins.png"
+        alt="角色皮肤页面"
+        caption="角色皮肤：按英雄分组，一键穿脱"
+        index="03"
+        aspect="16 / 10"
+      />
+      <ScreenshotSlot
+        src="/screenshots/compat.png"
+        alt="兼容性检查窗口"
+        caption="兼容性：问题分类与逐项修复"
+        index="04"
+        aspect="16 / 10"
+      />
+    </div>
+  </div>
+</section>

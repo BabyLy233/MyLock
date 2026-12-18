@@ -1,0 +1,121 @@
+---
+import Icon from './Icon.astro';
+import type { IconName } from '../lib/icons';
+import { version } from '../data/site';
+
+const features: Array<{ icon: IconName; title: string; body: string }> = [
+  {
+    icon: 'store',
+    title: '模组商店',
+    body: '浏览模组、音效和制作中的作品，按最近更新、最多点赞或最多下载排序；按分类和英雄筛选，可隐藏 NSFW 内容。详情页看作者说明、截图与文件，分享链接粘贴到搜索框就能打开。',
+  },
+  {
+    icon: 'package',
+    title: '安装与启停',
+    body: '支持 .zip、.rar、.7z，自动找出压缩包里的所有 VPK 并装进当前配置档；多个文件可以勾选一起装，重名文件按压缩包分别命名。启停只移动和重命名文件，不复制。',
+  },
+  {
+    icon: 'shirt',
+    title: '角色皮肤',
+    body: '按英雄分组列出已安装的皮肤，带头像和搜索。默认一个角色只穿一套，换肤先停旧款；从商店安装冲突时问你「交换、两者都留还是取消」。',
+  },
+  {
+    icon: 'refresh',
+    title: '下载与更新',
+    body: '下载支持断点续传，API 提供大小和 MD5 时自动校验。按安装时记下的文件判断模组更新，失败自动回滚；应用自身每天检查更新，Ed25519 签名校验后原地替换。',
+  },
+  {
+    icon: 'play',
+    title: '启动游戏',
+    body: '「启用模组」总开关决定游戏是否加载模组。开着就写入当前配置档的搜索路径并交给 Steam，关掉后从 Steam 启动也不加载；自动查找所有 Steam 库，Linux 走 Proton / Wine。',
+  },
+  {
+    icon: 'cpu',
+    title: '原生桌面体验',
+    body: 'Go + Mygo 直接绘制界面，不加载 WebView，只写游戏的 addons 目录和 gameinfo.gi。支持浅色、深色或跟随系统，网络代理和 GameBanana 下载镜像也都能在设置里调整。',
+  },
+];
+
+const repairs = [
+  {
+    num: '01',
+    title: '相机与瞄准',
+    body: '迁移旧基准帧、补齐相机接口，以及缺失的挂点与控制骨。',
+  },
+  {
+    num: '02',
+    title: '模型、材质与动画',
+    body: '检查骨骼、挂点、碰撞盒与资源引用，刷新采样骨架并补全缺失轨道。',
+  },
+  {
+    num: '03',
+    title: '游戏数据与本地化',
+    body: '按当前游戏表重排模组数据、合并本地化文本，旧皮肤材质迁移到新配方。',
+  },
+  {
+    num: '04',
+    title: '问题分类与回退',
+    body: '标出崩溃风险和需要更新的模组，修复写进独立兼容包，随时可以切回原文件。',
+  },
+];
+---
+
+<section class="section" id="features">
+  <div class="container">
+    <header class="section-head">
+      <p class="eyebrow">功能</p>
+      <h2 class="section-title">不只是把文件放进 addons</h2>
+      <p class="section-lede">
+        从逛商店到启动游戏，MyLock 把 Deadlock 模组的日常步骤收在一个窗口里；只写游戏的 addons 目录和
+        gameinfo.gi，不改游戏本体。
+      </p>
+    </header>
+
+    <article class="spotlight">
+      <div class="spotlight__copy">
+        <p class="spotlight__tag">
+          <Icon name="shield" size={16} />
+          兼容性检查与修复
+        </p>
+        <h3 class="spotlight__title">游戏更新后，旧模组不用急着删</h3>
+        <p>
+          MyLock 对照当前游戏文件检查已安装的模组，把修复后的资源写进独立的兼容包，不改动原模组文件，也不会让旧文件盖住游戏更新。多个模组改写同一条文本或字段时，会列出候选等你选择。
+        </p>
+        <a class="text-link" href="#changelog">
+          看看 {version} 的改动
+          <Icon name="arrow-right" size={15} />
+        </a>
+      </div>
+
+      <ul class="spotlight__list">
+        {
+          repairs.map((item) => (
+            <li>
+              <span class="spotlight__num">{item.num}</span>
+              <div>
+                <strong>{item.title}</strong>
+                <p>{item.body}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </article>
+
+    <ul class="feature-grid">
+      {
+        features.map((feature) => (
+          <li class="feature">
+            <span class="feature__icon">
+              <Icon name={feature.icon} size={19} />
+            </span>
+            <div>
+              <h3>{feature.title}</h3>
+              <p>{feature.body}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>

@@ -1,0 +1,69 @@
+---
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import Icon from './Icon.astro';
+import WheelMark from './WheelMark.astro';
+import { siteRootPath } from '../data/site';
+
+interface Props {
+  src: string;
+  alt: string;
+  caption?: string;
+  index?: string;
+  class?: string;
+  aspect?: string;
+  priority?: boolean;
+}
+
+const {
+  src,
+  alt,
+  caption,
+  index,
+  class: className,
+  aspect = '16 / 10',
+  priority = false,
+} = Astro.props;
+
+const hasImage = existsSync(resolve(siteRootPath, 'public', src.replace(/^\//, '')));
+---
+
+<figure class:list={['shot', className]} style={`--shot-aspect: ${aspect}`}>
+  {
+    hasImage ? (
+      <img
+        class="shot__img"
+        src={src}
+        alt={alt}
+        width="1600"
+        height="1000"
+        loading={priority ? 'eager' : 'lazy'}
+        fetchpriority={priority ? 'high' : 'auto'}
+        decoding="async"
+      />
+    ) : (
+      <div class="shot__placeholder" role="img" aria-label={`${alt}（截图占位，等待替换为实际截图）`}>
+        <WheelMark class="shot__placeholder-wheel" />
+        <div class="shot__placeholder-content">
+          <span class="shot__placeholder-slot">截图槽 {index ?? ''}</span>
+          <Icon name="image" size={28} />
+          <p class="shot__placeholder-title">界面截图占位</p>
+          <p class="shot__placeholder-path">
+            <code>{src}</code>
+          </p>
+          <p class="shot__placeholder-hint">
+            把实际截图放到 <code>website/public{src}</code>，重新构建后自动替换。
+          </p>
+        </div>
+      </div>
+    )
+  }
+  {
+    (caption || index) && (
+      <figcaption class="shot__caption">
+        {index && <span class="shot__caption-index">{index}</span>}
+        {caption && <span>{caption}</span>}
+      </figcaption>
+    )
+  }
+</figure>
