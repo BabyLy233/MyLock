@@ -39,13 +39,15 @@ func (s *store) detail(c *ui.Context, state shown) {
 	// wrote, and the files below it are as many as they published, so the whole
 	// of it does not fit a window and is not meant to.
 	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-		ui.Column(c).FillWidth().Gap(12).Children(func() {
+		ui.Column(c).FillWidth().Gap(14).Children(func() {
 			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Button(c, "返回").OnClick(s.back)
-				ui.Text(c, name).FontSize(18).Bold().MaxLines(1).Ellipsis("…")
+				back := ui.Button(c, "").Label("返回").OnClick(s.back)
+				back.Children(func() { actionIcon(c, iconBack, "返回") })
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, name).FontSize(22).Bold().MaxLines(1).Ellipsis("…")
+					ui.Text(c, describe(mod, state.profile)).FontSize(12).TextColor(t.TextMuted)
+				})
 			})
-			ui.Text(c, describe(mod, state.profile)).FontSize(12).TextColor(t.TextMuted)
-			ui.Divider(c)
 
 			s.gallery(c, state.profile.Images)
 			s.writeUpSection(c, state)
@@ -57,34 +59,44 @@ func (s *store) detail(c *ui.Context, state shown) {
 			//
 			// The share link is that same address, copied where another user of
 			// the app can paste it into the search box and be brought here.
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Button(c, "在浏览器打开原帖").OnClick(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+				external := ui.Button(c, "").OnClick(func() {
 					c.OpenURL(cmp.Or(state.profile.URL, mod.Page()))
 				})
-				ui.Button(c, "复制分享链接").
+				external.Children(func() { actionIcon(c, iconExternal, "在浏览器打开原帖") })
+				copyLink := ui.Button(c, "").
 					Label("复制 " + name + " 的分享链接").
 					OnClick(func() {
 						c.WriteClipboard(mod.Page())
 						s.copiedShare = mod.Slug()
 						s.app.invalidate()
 					})
+				copyLink.Children(func() { actionIcon(c, iconCopy, "复制分享链接") })
 				if s.copiedShare == mod.Slug() {
-					ui.Text(c, "已复制，粘贴到搜索框即可打开").
-						FontSize(12).TextColor(t.TextMuted)
+					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, iconCheck()).Size(13, 13).TextColor(t.Success)
+						ui.Text(c, "已复制，粘贴到搜索框即可打开").
+							FontSize(12).TextColor(t.Success)
+					})
 				}
 			})
 
 			task, hasTask := s.app.transfers.latestFor(mod.Slug())
-			if hasTask || state.installErr != "" || state.installed != "" {
-				ui.Divider(c)
-			}
 			switch {
 			case hasTask:
 				s.transferPanel(c, task)
 			case state.installErr != "":
-				ui.Text(c, state.installErr).TextColor(t.Danger)
+				ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
+					Background(t.Danger.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
+					ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
+					ui.Text(c, state.installErr).FontSize(12).TextColor(t.Danger)
+				})
 			case state.installed != "":
-				ui.Text(c, state.installed).TextColor(t.Success)
+				ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
+					Background(t.Success.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
+					ui.Icon(c, iconCheck()).Size(14, 14).TextColor(t.Success)
+					ui.Text(c, state.installed).FontSize(12).TextColor(t.Success)
+				})
 			}
 
 			s.files(c, mod, state, hasTask && task.Active)
@@ -132,18 +144,26 @@ func (s *store) gallery(c *ui.Context, images []gb.Image) {
 		for i, image := range images {
 			// Each picture is numbered for the same reason, and because a
 			// picture the author posted has no name of its own in the reply.
-			ui.Row(c).Width(float32(shotPicture.W)).Height(float32(shotPicture.H)).
-				Background(t.Surface).Radius(8).Clip().
+			shot := ui.Row(c).Width(float32(shotPicture.W)).Height(float32(shotPicture.H)).
+				Background(t.Background).Border(1, t.Border).Radius(10).Clip().
 				Label(fmt.Sprintf("第 %d 张截图", i+1)).
-				OnClick(func() { s.openPicture(i) }).
-				Children(func() {
-					// A picture that has not arrived yet is nothing at all: the
-					// frame is drawn without it, and the window is redrawn when
-					// it comes.
-					if bitmap := s.app.thumbnails.get(image.Thumb, shotPicture, s.app.invalidate); bitmap != nil {
-						ui.Image(c, bitmap).Fit(ui.Cover).Fill()
-					}
-				})
+				OnClick(func() { s.openPicture(i) })
+			if shot.Hovered() {
+				shot.Border(1, t.Accent).Shadow(0, 6, 16, 0, shadowColor(t))
+			}
+			shot.Transition(quickTransition)
+			shot.Children(func() {
+				// A picture that has not arrived yet is a quiet tile: the
+				// frame is drawn without it, and the window is redrawn when it
+				// comes.
+				if bitmap := s.app.thumbnails.get(image.Thumb, shotPicture, s.app.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill()
+				} else {
+					ui.Box(c).Fill().Center().Children(func() {
+						ui.Icon(c, iconMonitor()).Size(20, 20).TextColor(t.Border)
+					})
+				}
+			})
 		}
 	})
 }
@@ -159,7 +179,14 @@ func (s *store) writeUpSection(c *ui.Context, state shown) {
 	if state.writeUp == "" {
 		return
 	}
-	ui.Text(c, state.writeUp).Selectable()
+	t := c.Theme()
+	panel(c, t).FillWidth().Padding(16).Gap(8).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconFiles()).Size(14, 14).TextColor(t.TextMuted)
+			ui.Text(c, "作者说明").FontSize(13).Bold()
+		})
+		ui.Text(c, state.writeUp).Selectable()
+	})
 }
 
 // files offers what can be installed, or says why there is nothing to offer.
@@ -171,35 +198,44 @@ func (s *store) files(c *ui.Context, mod gb.Submission, state shown, active bool
 	case state.profileBusy:
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Spinner(c)
-			ui.Text(c, "正在读取模组…").TextColor(t.TextMuted)
+			ui.Text(c, "正在读取模组…").FontSize(12).TextColor(t.TextMuted)
 		})
 	case state.profileErr != "":
-		ui.Text(c, state.profileErr).TextColor(t.Danger)
+		compactEmpty(c, iconAlert, "读不到这个模组的文件", state.profileErr)
 	case len(state.profile.Files) == 0:
-		ui.Text(c, "这个模组还没有可以下载的文件。").TextColor(t.TextMuted)
+		compactEmpty(c, iconFiles, "这个模组还没有可以下载的文件。", "")
 	default:
 		// Most mods carry several files -- the variants an author published, or
 		// a base file and its extras -- and each is a separate archive. They are
 		// offered together and installed as one mod, so a mod made of several
 		// downloads does not have to be installed one file at a time.
 		offered := offeredFiles(state.profile.Files)
-		ui.Text(c, "选择要安装的文件").Bold()
-		if len(offered) > 1 {
-			ui.Text(c, "作者提供了多个文件，可以选中其中几个一起安装。").
-				FontSize(12).TextColor(t.TextMuted)
-		}
-		if state.gameRunning {
-			ui.Text(c, "游戏正在运行，先退出游戏再安装模组。").FontSize(12).TextColor(t.Danger)
-		}
-		busy := active || state.gameRunning
-		for _, file := range offered {
-			s.fileRow(c, file, state.picked[file.ID], busy)
-		}
-		picked := pickedFiles(offered, state.picked)
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Button(c, installLabel(len(picked))).
-				Disabled(busy || len(picked) == 0).
-				OnClick(func() { s.install(mod, picked) })
+		panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+			ui.Text(c, "选择要安装的文件").FontSize(15).Bold()
+			if len(offered) > 1 {
+				ui.Text(c, "作者提供了多个文件，可以选中其中几个一起安装。").
+					FontSize(12).TextColor(t.TextMuted)
+			}
+			if state.gameRunning {
+				ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
+					Background(t.Warning.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
+					ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Warning)
+					ui.Text(c, "游戏正在运行，先退出游戏再安装模组。").
+						FontSize(12).TextColor(t.Warning)
+				})
+			}
+			busy := active || state.gameRunning
+			for _, file := range offered {
+				s.fileRow(c, file, state.picked[file.ID], busy)
+			}
+			picked := pickedFiles(offered, state.picked)
+			ui.Row(c).FillWidth().Children(func() {
+				label := installLabel(len(picked))
+				install := ui.PrimaryButton(c, "").Label(label).
+					Disabled(busy || len(picked) == 0).
+					OnClick(func() { s.install(mod, picked) })
+				install.Children(func() { actionIcon(c, iconDownload, label) })
+			})
 		})
 	}
 }
@@ -207,7 +243,16 @@ func (s *store) files(c *ui.Context, mod gb.Submission, state shown, active bool
 // fileRow is one downloadable file, with whether it is one of those to install.
 func (s *store) fileRow(c *ui.Context, file gb.File, picked, busy bool) {
 	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(12).Gap(12).AlignItems(ui.Center).Children(func() {
+	row := ui.Row(c).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
+		Background(t.Background).Border(1, t.Border).Radius(10)
+	switch {
+	case picked:
+		row.Background(accentSoft(t)).Border(1, t.Accent)
+	case row.Hovered() && !busy:
+		row.Background(t.SurfaceHover)
+	}
+	row.Transition(quickTransition)
+	row.Children(func() {
 		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			// The box is read back on the next frame rather than written here,
 			// which is how the rest of the store's controls work.
@@ -263,10 +308,16 @@ func (s *store) pick(id int, picked bool) {
 // where the user started it.
 func (s *store) transferPanel(c *ui.Context, view transferView) {
 	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
+	ui.Column(c).FillWidth().Padding(14).Gap(8).
+		Background(t.Surface).Border(1, t.Border).Radius(14).
+		Shadow(0, 1, 2, 0, shadowColor(t)).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(28, 28).Radius(8).Background(accentSoft(t)).Center().
+				Children(func() {
+					ui.Icon(c, iconDownload()).Size(14, 14).TextColor(t.Accent)
+				})
 			ui.Text(c, view.Label).Bold().Grow(1).MaxLines(1).Ellipsis("…")
-			ui.Text(c, view.StatusText).FontSize(12).TextColor(statusColor(t, view))
+			chip(c, view.StatusText, transferTone(view), "")
 			if view.CanPause {
 				if view.Status == transferPaused {
 					ui.Button(c, "继续").
@@ -287,7 +338,7 @@ func (s *store) transferPanel(c *ui.Context, view transferView) {
 
 		// A bar of unknown length until the server says how big the file is,
 		// which some file servers do not.
-		ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100)
+		ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100).Height(6)
 		if line := transferLine(view); line != "" {
 			ui.Text(c, line).FontSize(12).TextColor(t.TextMuted)
 		}

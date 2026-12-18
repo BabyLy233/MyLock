@@ -711,9 +711,9 @@ func (a *app) transfersWindow(c *ui.Context) {
 	t := c.Theme()
 	views := a.transfers.snapshot()
 
-	ui.Column(c).Fill().Padding(20).Gap(14).Children(func() {
+	ui.Column(c).Fill().Padding(24).Gap(14).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "下载管理").FontSize(20).Bold()
+			ui.Text(c, "下载管理").FontSize(22).Bold()
 			ui.Spacer(c)
 			ui.Button(c, "清除已结束").
 				Label("清除已结束的下载").
@@ -725,12 +725,13 @@ func (a *app) transfersWindow(c *ui.Context) {
 			FontSize(12).TextColor(t.TextMuted)
 
 		if len(views) == 0 {
-			ui.Text(c, "没有下载任务。").TextColor(t.TextMuted)
+			emptyState(c, iconDownload, "没有下载任务。",
+				"从商店安装或更新模组时，下载会出现在这里，并在后台继续。", nil)
 			return
 		}
 
 		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(10).Children(func() {
+			ui.Column(c).FillWidth().Gap(12).Children(func() {
 				for _, view := range views {
 					a.transferCard(c, view)
 				}
@@ -750,50 +751,91 @@ func allActive(views []transferView) bool {
 	return true
 }
 
+// transferTone is the tone of the status pill on a transfer card: failures
+// and finished work take the semantic colors, a pause takes the accent, and a
+// running transfer takes the accent too so that "in flight" reads as active.
+func transferTone(view transferView) string {
+	switch view.Status {
+	case transferFailed:
+		return toneDanger
+	case transferDone:
+		return toneSuccess
+	case transferPaused:
+		return toneAccent
+	case transferCanceled:
+		return toneMuted
+	default:
+		return toneAccent
+	}
+}
+
 // transferCard is one transfer in the window: what it is, how far it has got,
 // the way to pause it or stop it, and each of its files.
 func (a *app) transferCard(c *ui.Context, view transferView) {
 	t := c.Theme()
-	ui.Column(c).FillWidth().Padding(12).Gap(8).
-		Background(t.Surface).Radius(8).Children(func() {
+	icon := iconDownload
+	switch view.Status {
+	case transferDone:
+		icon = iconCheck
+	case transferFailed:
+		icon = iconAlert
+	case transferPaused:
+		icon = iconPause
+	}
+	ui.Column(c).FillWidth().Padding(14).Gap(10).
+		Background(t.Surface).Border(1, t.Border).Radius(14).
+		Shadow(0, 1, 2, 0, shadowColor(t)).Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, view.Label).Bold().Grow(1).MaxLines(1).Ellipsis("…")
-			ui.Text(c, view.StatusText).FontSize(12).TextColor(statusColor(t, view))
+			ui.Box(c).Size(30, 30).Radius(9).Background(accentSoft(t)).Center().
+				Children(func() {
+					ui.Icon(c, icon()).Size(15, 15).TextColor(t.Accent)
+				})
+			ui.Text(c, view.Label).FontSize(14).Bold().Grow(1).MaxLines(1).Ellipsis("…")
+			chip(c, view.StatusText, transferTone(view), "")
 		})
 
 		// A bar of unknown length until the sizes are known, which some file
 		// servers do not say and an update does not until its page is read.
-		ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100)
+		ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100).Height(6)
 		if line := transferLine(view); line != "" {
 			ui.Text(c, line).FontSize(12).TextColor(t.TextMuted)
 		}
 
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			if view.CanPause {
 				if view.Status == transferPaused {
-					ui.Button(c, "继续").
+					resume := ui.Button(c, "").
 						Label("继续下载 " + view.Label).
 						OnClick(func() { a.transferAction(view.ID, (*transfer).Resume) })
+					resume.Children(func() { actionIcon(c, iconPlay, "继续") })
 				} else {
-					ui.Button(c, "暂停").
+					pause := ui.Button(c, "").
 						Label("暂停下载 " + view.Label).
 						OnClick(func() { a.transferAction(view.ID, (*transfer).Pause) })
+					pause.Children(func() { actionIcon(c, iconPause, "暂停") })
 				}
 			}
 			if view.Active {
-				ui.Button(c, "取消").
+				cancel := ui.Button(c, "").
 					Label("取消 " + view.Label).
 					OnClick(func() { a.transferAction(view.ID, (*transfer).Cancel) })
+				cancel.Children(func() { actionIcon(c, iconClose, "取消") })
 			}
 		})
 
 		if view.Err != "" {
-			ui.Text(c, view.Err).FontSize(12).TextColor(t.Danger)
+			ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
+				Background(t.Danger.Mix(t.Surface, 0.9)).Radius(8).Children(func() {
+				ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
+				ui.Text(c, view.Err).FontSize(12).TextColor(t.Danger)
+			})
 		}
 
 		for i, file := range view.Files {
 			file := file
-			ui.Row(c).FillWidth().Gap(10).Children(func() {
+			ui.Row(c).FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center).
+				Background(t.Background).Radius(8).Children(func() {
+				ui.Icon(c, iconFiles()).Size(14, 14).TextColor(t.TextMuted)
 				ui.Text(c, file.Name).FontSize(12).Grow(1).MaxLines(1).Ellipsis("…")
 				ui.Text(c, fileLine(view, i, file)).FontSize(12).
 					TextColor(t.TextMuted).Shrink(0)
@@ -806,22 +848,6 @@ func (a *app) transferCard(c *ui.Context, view transferView) {
 func (a *app) transferAction(id int64, action func(*transfer)) {
 	if t := a.transfers.byID(id); t != nil {
 		action(t)
-	}
-}
-
-// statusColor is the colour a transfer's state is written in.
-func statusColor(t *ui.Theme, view transferView) ui.Color {
-	switch view.Status {
-	case transferFailed:
-		return t.Danger
-	case transferDone:
-		return t.Success
-	case transferPaused:
-		return t.Accent
-	case transferCanceled:
-		return t.TextMuted
-	default:
-		return t.TextMuted
 	}
 }
 
@@ -946,50 +972,58 @@ func (a *app) transfersPanel(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c).FillWidth().Shrink(0).Gap(8).Padding(12).
-		Background(t.Background).
-		Label("下载").Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if running {
-				ui.Spinner(c)
-			}
-			title, action := "下载管理", "打开"
-			if len(views) > 0 {
-				title, action = fmt.Sprintf("下载中 · %d", activeCount), "查看"
-				switch {
-				case !running && activeCount > 0:
-					title = fmt.Sprintf("已暂停 · %d", activeCount)
-				case activeCount == 0:
-					title = fmt.Sprintf("下载失败 · %d", len(views))
-				case activeCount < len(views):
-					title = fmt.Sprintf("下载 · %d", len(views))
+	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 10, 10).Label("下载").Children(func() {
+		ui.Column(c).FillWidth().Gap(8).Padding(10).
+			Background(t.Background).Border(1, t.Border).Radius(14).
+			Shadow(0, 4, 14, 0, shadowColor(t)).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(24, 24).Radius(7).Background(accentSoft(t)).Center().
+					Children(func() {
+						if running {
+							ui.Spinner(c)
+						} else {
+							ui.Icon(c, iconDownload()).Size(13, 13).TextColor(t.Accent)
+						}
+					})
+				title, action := "下载管理", "打开"
+				if len(views) > 0 {
+					title, action = fmt.Sprintf("下载中 · %d", activeCount), "查看"
+					switch {
+					case !running && activeCount > 0:
+						title = fmt.Sprintf("已暂停 · %d", activeCount)
+					case activeCount == 0:
+						title = fmt.Sprintf("下载失败 · %d", len(views))
+					case activeCount < len(views):
+						title = fmt.Sprintf("下载 · %d", len(views))
+					}
 				}
-			}
-			ui.Text(c, title).FontSize(12).Bold().Grow(1)
-			ui.Button(c, action).
-				Label("打开下载管理").
-				OnClick(a.openTransfers)
-		})
-		for _, view := range views[:min(len(views), shown)] {
-			view := view
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				ui.Text(c, view.Label).FontSize(12).MaxLines(1).Ellipsis("…")
-				ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100)
-				if line := transferLine(view); line != "" {
-					ui.Text(c, line).FontSize(11).
-						TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
-				}
-				switch view.Status {
-				case transferPaused:
-					ui.Text(c, "已暂停").FontSize(11).TextColor(t.Accent)
-				case transferFailed:
-					ui.Text(c, "失败："+view.Err).FontSize(11).TextColor(t.Danger).
-						MaxLines(1).Ellipsis("…")
-				}
+				ui.Text(c, title).FontSize(12).Bold().Grow(1)
+				ui.Button(c, action).
+					Label("打开下载管理").
+					OnClick(a.openTransfers)
 			})
-		}
-		if extra > 0 {
-			ui.Text(c, fmt.Sprintf("还有 %d 个", extra)).FontSize(11).TextColor(t.TextMuted)
-		}
+			for _, view := range views[:min(len(views), shown)] {
+				view := view
+				ui.Column(c).FillWidth().Gap(3).Children(func() {
+					ui.Text(c, view.Label).FontSize(12).MaxLines(1).Ellipsis("…")
+					ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100).
+						Height(4)
+					if line := transferLine(view); line != "" {
+						ui.Text(c, line).FontSize(11).
+							TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+					}
+					switch view.Status {
+					case transferPaused:
+						ui.Text(c, "已暂停").FontSize(11).Bold().TextColor(t.Accent)
+					case transferFailed:
+						ui.Text(c, "失败："+view.Err).FontSize(11).TextColor(t.Danger).
+							MaxLines(1).Ellipsis("…")
+					}
+				})
+			}
+			if extra > 0 {
+				ui.Text(c, fmt.Sprintf("还有 %d 个", extra)).FontSize(11).TextColor(t.TextMuted)
+			}
+		})
 	})
 }

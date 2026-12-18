@@ -46,11 +46,12 @@ func chip(c *ui.Context, text, tone, detail string) ui.Element {
 	text = chipLabel(text)
 	color := chipColor(t, tone)
 	described := detail != "" && detail != text
-	e := ui.Row(c).Padding(3, 8).Radius(6).
-		Background(color.Mix(t.Surface, 0.86)).
+	e := ui.Row(c).Padding(4, 10).Radius(999).
+		Background(color.Mix(t.Surface, 0.88)).
 		AlignItems(ui.Center).
 		Children(func() {
-			label := ui.Text(c, text).FontSize(11).TextColor(color).MaxLines(1).Ellipsis("…")
+			label := ui.Text(c, text).FontSize(11).Bold().TextColor(color).
+				MaxLines(1).Ellipsis("…")
 			if described {
 				label.Tooltip(detail)
 			}
@@ -75,7 +76,7 @@ type statusChip struct {
 // statusBarHeight is the room the mods page's status bar keeps, whatever it
 // says: the bar is a fixed line of the page, so a warning coming and going
 // does not move the list under it.
-const statusBarHeight = 40
+const statusBarHeight = 52
 
 // modsStatusChips is what the status bar says, in the order the page rates it:
 // what is wrong first, then the game being in the way, then work in flight,
@@ -169,18 +170,22 @@ func (a *app) modsStatusChips(c *ui.Context, s state, mods modsState, profiles p
 // same height with or without a chip to report, which is what keeps the list
 // from moving under the pointer every time a warning appears.
 func (a *app) statusBar(c *ui.Context, s state, chips []statusChip) {
-	ui.Row(c).FillWidth().Height(statusBarHeight).Gap(10).AlignItems(ui.Center).Children(func() {
-		if s.install != nil {
-			a.launchControls(c, s)
-		}
-		ui.Spacer(c)
-		for _, item := range chips {
-			label := chip(c, item.text, item.tone, item.detail)
-			if item.action != nil {
-				// A pointer over it is what says the count can be clicked: a
-				// chip looks like a label otherwise.
-				label.OnClick(item.action).Cursor(ui.CursorPointer)
+	t := c.Theme()
+	ui.Row(c).FillWidth().Height(statusBarHeight).Padding(8, 12).Gap(10).AlignItems(ui.Center).
+		Radius(14).Background(t.Surface).Border(1, t.Border).
+		Shadow(0, 1, 2, 0, shadowColor(t)).
+		Children(func() {
+			if s.install != nil {
+				a.launchControls(c, s)
 			}
-		}
-	})
+			ui.Spacer(c)
+			for _, item := range chips {
+				label := chip(c, item.text, item.tone, item.detail)
+				if item.action != nil {
+					// A pointer over it is what says the count can be clicked: a
+					// chip looks like a label otherwise.
+					label.OnClick(item.action).Cursor(ui.CursorPointer)
+				}
+			}
+		})
 }

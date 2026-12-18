@@ -44,6 +44,9 @@ const (
 	// and pads itself with, so that what the viewer asks for is inside what the
 	// dialog has to give it.
 	viewerMargin = 96
+	// viewerPadding is the room the viewer's own panel keeps inside its edges,
+	// around the controls and the picture.
+	viewerPadding = 16
 	// viewerHeader is the room the viewer's controls take above the picture.
 	viewerHeader = 44
 	viewerGap    = 12
@@ -111,22 +114,39 @@ func (s *store) viewerPanel(c *ui.Context, images []gb.Image) {
 	c.OnShortcut(0, ui.KeyRight, func() { s.stepPicture(1) })
 
 	ui.Column(c).
-		Width(w - viewerMargin).Height(h - viewerMargin).
+		Width(w-viewerMargin).Height(h-viewerMargin).
+		Padding(viewerPadding).
+		Background(t.Surface).Border(1, t.Border).Radius(16).
+		Shadow(0, 18, 48, 0, modalShadowColor(t)).
 		Gap(viewerGap).
 		Children(func() {
 			ui.Row(c).FillWidth().Height(viewerHeader).
 				Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, fmt.Sprintf("第 %d / 共 %d 张", s.viewer.index+1, len(images))).
-					TextColor(t.TextMuted)
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Button(c, "缩小").Disabled(s.viewer.zoom <= zoomWhole).
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconMonitor()).Size(15, 15).TextColor(t.TextMuted)
+					ui.Text(c, fmt.Sprintf("第 %d / 共 %d 张", s.viewer.index+1, len(images))).
+						FontSize(13).TextColor(t.TextMuted)
+				})
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					zoomOut := ui.Button(c, "").Label("缩小").
+						Disabled(s.viewer.zoom <= zoomWhole).
 						OnClick(func() { s.zoomBy(1 / zoomStep) })
-					ui.Button(c, "放大").Disabled(s.viewer.zoom >= zoomMost).
+					zoomOut.Children(func() { actionIcon(c, iconMinus, "缩小") })
+					zoomIn := ui.Button(c, "").Label("放大").
+						Disabled(s.viewer.zoom >= zoomMost).
 						OnClick(func() { s.zoomBy(zoomStep) })
-					ui.Button(c, "上一张").Disabled(len(images) < 2).
+					zoomIn.Children(func() { actionIcon(c, iconPlus, "放大") })
+					prev := ui.Button(c, "").Label("上一张").
+						Disabled(len(images) < 2).
 						OnClick(func() { s.stepPicture(-1) })
-					ui.Button(c, "下一张").Disabled(len(images) < 2).
+					prev.Children(func() { actionIcon(c, iconBack, "上一张") })
+					next := ui.Button(c, "").Label("下一张").
+						Disabled(len(images) < 2).
 						OnClick(func() { s.stepPicture(1) })
+					next.Children(func() {
+						ui.Icon(c, iconBack()).Size(15, 15).Rotate(180)
+						ui.Text(c, "下一张").SingleLine()
+					})
 					ui.Button(c, "关闭").OnClick(s.closePicture)
 				})
 			})
@@ -147,8 +167,8 @@ func (s *store) viewerPicture(c *ui.Context, image gb.Image) {
 	// taken theirs, which is the room the picture is shown whole in.
 	w, h := c.Size()
 	s.viewer.room = box{
-		W: int(w - viewerMargin),
-		H: int(h - viewerMargin - viewerHeader - viewerGap),
+		W: int(w - viewerMargin - 2*viewerPadding),
+		H: int(h - viewerMargin - 2*viewerPadding - viewerHeader - viewerGap),
 	}
 	room := s.viewer.room
 	// The picture as it was published rather than the small one the row shows:
@@ -159,7 +179,7 @@ func (s *store) viewerPicture(c *ui.Context, image gb.Image) {
 	// to read.
 	frame := ui.Row(c).Key("viewer picture").Label("大图").
 		FillWidth().Grow(1).
-		Background(t.Surface).Radius(8).Clip().
+		Background(t.Background).Border(1, t.Border).Radius(12).Clip().
 		HandleInput(func(ev ui.InputEvent) bool {
 			if ev.Kind != ui.InputScroll || ev.DY == 0 {
 				return false

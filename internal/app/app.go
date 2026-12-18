@@ -572,18 +572,44 @@ func (a *app) view(c *ui.Context) {
 	})
 }
 
+// sidebarWidth is the room the navigation column keeps.
+const sidebarWidth = 224
+
 // sidebar lists the pages, with the build and a link to its source below
 // them. The column is what puts the footer at the bottom: the sidebar itself
 // scrolls when the pages do not fit.
+//
+// The brand row and the section labels give the column a top-to-bottom
+// hierarchy instead of four bare words: the mark, the product name, grouped
+// destinations with icons, then the download panel and the build footer.
 func (a *app) sidebar(c *ui.Context) {
 	t := c.Theme()
 	page := a.router.Path()
-	ui.Column(c).Width(220).Shrink(0).Background(t.Surface).Children(func() {
+	ui.Column(c).Width(sidebarWidth).Shrink(0).Background(t.Surface).
+		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
+		ui.Row(c).FillWidth().Padding(14, 14, 10, 14).Gap(10).AlignItems(ui.Center).
+			Children(func() {
+				ui.Box(c).Size(36, 36).Center().Children(func() {
+					if bitmap := appIcon(); bitmap != nil {
+						ui.Image(c, bitmap).Size(36, 36).Fit(ui.Contain)
+					} else {
+						ui.Icon(c, brandMark()).Size(20, 20).TextColor(t.Accent)
+					}
+				})
+				ui.Column(c).Grow(1).Gap(0).Children(func() {
+					ui.Text(c, "MyLock").FontSize(15).Bold()
+					ui.Text(c, "Deadlock 模组管理").FontSize(11).TextColor(t.TextMuted)
+				})
+			})
 		ui.Sidebar(c, &page, func() {
-			ui.SidebarItem(c, "/mods", nil, "模组管理")
-			ui.SidebarItem(c, "/store", nil, "模组商店")
-			ui.SidebarItem(c, "/skins", nil, "角色皮肤")
-			ui.SidebarItem(c, "/settings", nil, "设置")
+			ui.SidebarSection(c, "资源", nil, func() {
+				ui.SidebarItem(c, "/mods", iconMods(), "模组管理")
+				ui.SidebarItem(c, "/store", iconStore(), "模组商店")
+				ui.SidebarItem(c, "/skins", iconSkins(), "角色皮肤")
+			})
+			ui.SidebarSection(c, "应用", nil, func() {
+				ui.SidebarItem(c, "/settings", iconSettings(), "设置")
+			})
 		}).FillWidth().Grow(1).OnChange(func() {
 			a.router.Push(page)
 		})
@@ -602,10 +628,10 @@ func (a *app) sidebarFooter(c *ui.Context) {
 		version = "dev"
 	}
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Divider(c)
-		ui.Row(c).FillWidth().Padding(12).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, "MyLock "+version).FontSize(12).MaxLines(1).Ellipsis("…")
+		dividerLine(c)
+		ui.Row(c).FillWidth().Padding(12, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(1).Children(func() {
+				ui.Text(c, "MyLock "+version).FontSize(12).Bold().MaxLines(1).Ellipsis("…")
 				ui.Text(c, about.Commit()).FontSize(11).TextColor(t.TextMuted).
 					MaxLines(1).Ellipsis("…")
 			})
@@ -617,26 +643,8 @@ func (a *app) sidebarFooter(c *ui.Context) {
 // githubButton opens the project's page, drawn as its mark rather than as a
 // word so that it stays out of the way of the build it sits beside.
 func (a *app) githubButton(c *ui.Context) {
-	t := c.Theme()
 	const label = "在 GitHub 上打开 MyLock"
-	button := ui.ButtonBase(c).
-		Width(28).Height(28).
-		Radius(8).
-		Center().
-		Background(t.Background).
-		Border(1, t.Border).
-		Tooltip(label).
-		Label(label).
-		OnClick(func() { c.OpenURL(projectURL) })
-	if button.Hovered() {
-		button.Background(t.SurfaceHover)
-	}
-	button.Children(func() {
-		icon := ui.Icon(c, githubMark()).Size(15, 15).TextColor(t.TextMuted)
-		if button.Hovered() {
-			icon.TextColor(t.Text)
-		}
-	})
+	iconButton(c, githubMark, label, label, func() { c.OpenURL(projectURL) })
 }
 
 // modsPage lists the mods installed in the game in an order of the page's own
@@ -694,11 +702,11 @@ func (a *app) modsPage(c *ui.Context) {
 	a.updateFilesDialog(c)
 	a.compatibilityDialog(c)
 
-	ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
+	ui.Column(c).Fill().Padding(24, 24, 18, 24).Gap(14).Children(func() {
 		// The title row holds the page's name and the profile it is about,
 		// which is the one setting that changes what everything below shows.
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "模组管理").FontSize(22).Bold()
+			ui.Text(c, "模组管理").FontSize(24).Bold()
 			ui.Spacer(c)
 			a.modsProfileMenu(c, profiles)
 		})
@@ -777,7 +785,7 @@ func (a *app) modsToolsRow(c *ui.Context, s state, mods modsState, ups updatesSt
 		if a.modsSelecting {
 			selectLabel = "退出选择"
 		}
-		ui.Button(c, selectLabel).
+		selectButton := ui.Button(c, "").
 			Label("选择模组").
 			Tooltip("进入选择模式：点卡片任意位置即可勾选，Ctrl+A 全选当前显示，Esc 退出。").
 			Shrink(0).
@@ -789,16 +797,18 @@ func (a *app) modsToolsRow(c *ui.Context, s state, mods modsState, ups updatesSt
 					a.modsSelecting = true
 				}
 			})
+		selectButton.Children(func() { actionIcon(c, iconCheck, selectLabel) })
 		// Turning everything off is the one bulk action that needs no
 		// selection, and the one a game update makes people want. There is no
 		// 全部启用 to match it: it would light several of one hero's skins.
 		enabled := enabledCount(mods.list)
-		ui.Button(c, "全部停用").
+		disableAll := ui.Button(c, "").
 			Label("全部停用模组").
 			Tooltip(fmt.Sprintf("停用全部 %d 个已启用的模组。", enabled)).
 			Shrink(0).
 			Disabled(enabled == 0 || mods.reading || s.gameRunning || noInstall).
 			OnClick(func() { a.disableAllAsk = true })
+		disableAll.Children(func() { actionIcon(c, iconClose, "全部停用") })
 		ui.Spacer(c)
 		a.modsViewMenu(c, s)
 		a.modsMoreMenu(c, s, mods, ups)
@@ -859,24 +869,29 @@ func (a *app) modsMoreMenu(c *ui.Context, s state, mods modsState, ups updatesSt
 func (a *app) modsContent(c *ui.Context, s state, mods modsState, filtered []addons.Mod,
 	infos map[string]config.ModInfo, health healthView, ups updatesState,
 	active map[string]transferView, updates int) {
-	t := c.Theme()
 	switch {
 	case s.install == nil:
-		ui.Text(c, "还没有找到游戏目录，先到设置里指定。").TextColor(t.TextMuted)
+		emptyState(c, iconSettings, "还没有找到游戏目录",
+			"先到设置里指定包含 game/citadel 的目录，再回来管理模组。", func() {
+				ui.PrimaryButton(c, "前往设置").OnClick(func() { a.router.Push("/settings") })
+			})
 		return
 	case s.looking:
-		ui.Text(c, "正在读取…").TextColor(t.TextMuted)
+		ui.Row(c).Grow(1).Center().Gap(8).Children(func() {
+			ui.Spinner(c)
+			ui.Text(c, "正在读取模组…").TextColor(c.Theme().TextMuted)
+		})
 		return
 	case mods.err != "":
 		// The status bar says what went wrong; here is only that the list has
 		// nothing to show until it is read again.
-		ui.Text(c, "读不到这个配置档的模组清单。").TextColor(t.TextMuted)
+		compactEmpty(c, iconAlert, "读不到这个配置档的模组清单。", mods.err)
 		return
 	case len(mods.list) == 0:
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "这个目录里还没有模组。").TextColor(t.TextMuted)
-			a.openModsDirButton(c)
-		})
+		emptyState(c, iconMods, "这个目录里还没有模组。",
+			"去模组商店挑一个模组装进来，或者打开目录看看里面有什么。", func() {
+				a.openModsDirButton(c)
+			})
 		return
 	}
 	// A filter that hides everything says so rather than leaving a blank page:
@@ -890,13 +905,14 @@ func (a *app) modsContent(c *ui.Context, s state, mods modsState, filtered []add
 		// would saying either when the updates are there and only the search
 		// hides them.
 		case s.modsUpdatableOnly && updates == 0 && !ups.checking && ups.checkedAt.IsZero():
-			ui.Text(c, "还没有检查过更新，先到「更多 → 检查更新」查一次。").
-				TextColor(t.TextMuted)
+			emptyState(c, iconRefresh, "还没有检查过更新",
+				"先到「更多 → 检查更新」查一次，看看有没有模组发布了新版本。", nil)
 		case s.modsUpdatableOnly && updates == 0:
-			ui.Text(c, "没有需要更新的模组。").TextColor(t.TextMuted)
+			emptyState(c, iconCheck, "没有需要更新的模组。",
+				"关掉「只看可更新」就能看到全部已安装的模组。", nil)
 		default:
-			ui.Text(c, "没有符合条件的模组，换个搜索词或关掉上面的筛选试试。").
-				TextColor(t.TextMuted)
+			emptyState(c, iconSearch, "没有符合条件的模组",
+				"换个搜索词，或者关掉上面的筛选试试。", nil)
 		}
 		return
 	}
@@ -946,24 +962,37 @@ func (a *app) modsBatchBar(c *ui.Context, s state, mods modsState) {
 	}
 	t := c.Theme()
 	busy := mods.reading || s.gameRunning || s.install == nil || s.looking
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(8, 14).Radius(10).
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(8, 14).Radius(16).
 		Background(t.Surface).Border(1, t.Border).
+		Shadow(0, 8, 24, 0, shadowColor(t)).
 		Attach(ui.AnchorBottom, ui.AnchorBottom).Bottom(16).
+		Key("mods-batch-bar").
+		Transition(ui.ElementTransition{
+			Duration:     140 * time.Millisecond,
+			Ease:         ui.EaseOut,
+			ExitDuration: 90 * time.Millisecond,
+			ExitEase:     ui.EaseIn,
+			Enter:        &ui.Motion{Y: 8},
+			Exit:         &ui.Motion{Y: 8},
+		}).
 		Children(func() {
+			ui.Box(c).Size(8, 8).Radius(4).Background(t.Accent)
 			ui.Text(c, fmt.Sprintf("已选 %d 个", len(selected))).
-				FontSize(12).TextColor(t.TextMuted)
+				FontSize(12).Bold()
 			enableLabel, disableLabel := "启用所选", "停用所选"
 			if a.modsSelecting {
 				enableLabel, disableLabel = "启用", "停用"
 			}
-			ui.Button(c, enableLabel).
+			enable := ui.Button(c, "").
 				Label("启用所选模组").
 				Disabled(busy || len(selected) == 0).
 				OnClick(func() { a.setEnabledMany(selected, true) })
-			ui.Button(c, disableLabel).
+			enable.Children(func() { actionIcon(c, iconCheck, enableLabel) })
+			disable := ui.Button(c, "").
 				Label("停用所选模组").
 				Disabled(busy || len(selected) == 0).
 				OnClick(func() { a.setEnabledMany(selected, false) })
+			disable.Children(func() { actionIcon(c, iconClose, disableLabel) })
 			if a.modsSelecting {
 				ui.Button(c, "取消").
 					Label("取消选择").
@@ -977,8 +1006,10 @@ func (a *app) modsBatchBar(c *ui.Context, s state, mods modsState) {
 // is why it sits at the bottom rather than where the mods themselves are.
 func (a *app) modsFooter(c *ui.Context, s state, profiles profileState, mods modsState, filtered []addons.Mod) {
 	t := c.Theme()
+	dividerLine(c)
 	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
 		if s.install != nil {
+			ui.Icon(c, iconFolder()).Size(13, 13).TextColor(t.TextMuted)
 			ui.Text(c, profileFor(s.install, profiles.folder).Dir).
 				FontSize(11).Selectable().TextColor(t.TextMuted).
 				MaxLines(1).Ellipsis("…")
@@ -997,10 +1028,11 @@ func (a *app) modsFooter(c *ui.Context, s state, profiles profileState, mods mod
 // the file manager. It is drawn beside the directory the page names, and in
 // the empty state, where seeing the directory is the one thing left to do.
 func (a *app) openModsDirButton(c *ui.Context) {
-	ui.Button(c, "打开目录").
+	open := ui.Button(c, "").
 		Label("打开模组目录").
 		Tooltip("在文件管理器中打开当前配置档的模组目录。").
 		OnClick(a.openModsDir)
+	open.Children(func() { actionIcon(c, iconFolder, "打开目录") })
 }
 
 // modWork is what one installed mod's card says about the work around it: the
@@ -1131,111 +1163,113 @@ func (a *app) modRow(c *ui.Context, r ui.ListRow, mod addons.Mod, info config.Mo
 	selecting := a.modsSelecting
 	controlsOff := reading || selecting
 
-	ui.Row(c).Fill().Padding(10).Gap(14).AlignItems(ui.Center).
-		Background(t.Surface).Radius(8).
+	row := ui.Row(c).Fill().Padding(10, 12).Gap(12).AlignItems(ui.Center).
+		Background(t.Surface).Border(1, t.Border).Radius(12).
 		OnClick(func() {
 			if selecting && !reading {
 				a.toggleModSelected(mod.ID)
 			}
-		}).
-		Children(func() {
-			a.modSelectCheckbox(c, mod, info, reading)
-			// A picture that has not arrived yet is nothing at all: the card is
-			// drawn without it, and the window is redrawn when it comes.
-			ui.Row(c).Width(float32(modPicture.W)).Height(float32(modPicture.H)).
-				Shrink(0).Background(t.Background).Radius(6).Clip().
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modPicture), modPicture, a.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
-						ObjectPosition(cardObjectPosition.X, 0.15)
-				} else if info.Thumb == "" {
-					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
-				}
-			})
-			// Growing rather than filling: Fill is the parent's whole width, which
-			// a long name would push the actions past, while Grow is the room left
-			// once they are placed, and the text ellipsizes inside it.
-			ui.Column(c).Grow(1).Gap(3).Children(func() {
-				ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
-				// The id stays on the card: it is what the manifest and the
-				// site's address are keyed by, and what an unnamed mod is.
-				ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
-					MaxLines(1).Ellipsis("…")
-				ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))).FontSize(12).TextColor(t.TextMuted)
-				ui.Text(c, modSummary(mod)).FontSize(12).TextColor(t.TextMuted)
-				if work.hasUpdate {
-					color := t.Accent
-					if work.updating {
-						color = t.TextMuted
-					}
-					ui.Text(c, updateLine(work.update, work.updating, work.paused)).
-						FontSize(12).TextColor(color)
-				}
-				if work.updateErr != "" {
-					ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
-						MaxLines(2).Ellipsis("…")
-				}
-				if len(mod.Missing) > 0 {
-					ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
-						FontSize(12).TextColor(t.Danger)
-				}
-			})
-			// The health badge sits at the row's right edge, clear of the
-			// buttons: a phrase there would push the actions into wrapping.
-			if hasHealth {
-				a.healthStamp(c, health)
-			}
-			// Wrapping rather than shrinking to nothing: at a narrow window the
-			// text column can give up its width, but this cluster's six controls
-			// cannot, so they take a second line under it instead of running past
-			// the row's right edge.
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().IgnoreInput(selecting).Children(func() {
-				// The update button keeps its place whether or not there is an
-				// update: a row that loses it would shift every control and the
-				// health badge beside it, and a column of rows that do not line
-				// up reads as untidy rather than as a table.
-				slot := ui.Box(c).Width(listUpdateSlot).Shrink(0)
-				if !work.hasUpdate {
-					slot.Invisible().AccessHidden(true)
-				}
-				slot.Children(func() {
-					if work.hasUpdate {
-						ui.Button(c, "更新").
-							Label("更新 " + mod.ID).
-							Disabled(controlsOff || work.updating).
-							OnClick(func() { a.updateMod(mod.ID) })
-					}
-				})
-				// A mod can ship several files and the game need not load them
-				// all: this is where one variant is turned off without turning the
-				// whole mod off.
-				ui.Button(c, "文件选择").
-					Label("选择 " + mod.ID + " 的文件").
-					Disabled(controlsOff).
-					OnClick(func() { a.openFiles(mod.ID) })
-				ui.Button(c, "角色分类").
-					Label("指定 " + mod.ID + " 的角色").
-					Disabled(controlsOff).
-					OnClick(func() { a.openHeroDialog(mod.ID) })
-				a.storeButton(c, mod, info, name)
-				ui.Switch(c, &enabled).
-					// The switch shows no text of its own, so it is named for
-					// assistive technology rather than left as an unnamed
-					// control.
-					Label("启用 " + mod.ID).
-					Disabled(controlsOff).
-					OnChange(func() {
-						a.setEnabled(mod.ID, enabled)
-					})
-				// The id is in the label as well as the name, because a row's
-				// button reads just 删除 and the dialog has to say which mod it
-				// will take.
-				ui.Button(c, "删除").
-					Label("删除 " + mod.ID).
-					Disabled(controlsOff).
-					OnClick(func() { a.deleteAsk = mod.ID })
-			})
 		})
+	switch {
+	case selecting && a.modSelected(mod.ID):
+		row.Background(accentSoft(t)).Border(1, t.Accent)
+	case row.Hovered() && !reading && !selecting:
+		row.Background(t.SurfaceHover).Border(1, t.Accent.Mix(t.Surface, 0.55)).
+			Shadow(0, 4, 12, 0, shadowColor(t))
+	}
+	row.Transition(cardTransition)
+	row.Children(func() {
+		a.modSelectCheckbox(c, mod, info, reading)
+		// A picture that has not arrived yet is a quiet placeholder tile: the
+		// card is drawn without the picture, and the window is redrawn when it
+		// comes.
+		ui.Row(c).Width(float32(modPicture.W)).Height(float32(modPicture.H)).
+			Shrink(0).Background(t.Background).Border(1, t.Border).Radius(8).Clip().
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modPicture), modPicture, a.invalidate); bitmap != nil {
+				ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+					ObjectPosition(cardObjectPosition.X, 0.15)
+			} else if info.Thumb == "" {
+				ui.Icon(c, iconMods()).Size(22, 22).TextColor(t.Border)
+			}
+		})
+		// Growing rather than filling: Fill is the parent's whole width, which
+		// a long name would push the actions past, while Grow is the room left
+		// once they are placed, and the text ellipsizes inside it.
+		ui.Column(c).Grow(1).MinWidth(120).Gap(3).Children(func() {
+			ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
+			// The id stays on the card: it is what the manifest and the
+			// site's address are keyed by, and what an unnamed mod is.
+			ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
+				MaxLines(1).Ellipsis("…")
+			ui.Text(c, "角色："+heroLabel(a.heroFor(mod.ID, info))+" · "+modSummary(mod)).
+				FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+			if work.hasUpdate {
+				color := t.Accent
+				if work.updating {
+					color = t.TextMuted
+				}
+				ui.Text(c, updateLine(work.update, work.updating, work.paused)).
+					FontSize(12).TextColor(color)
+			}
+			if work.updateErr != "" {
+				ui.Text(c, "更新失败："+work.updateErr).FontSize(12).TextColor(t.Danger).
+					MaxLines(2).Ellipsis("…")
+			}
+			if len(mod.Missing) > 0 {
+				ui.Text(c, fmt.Sprintf("缺少 %d 个文件，游戏可能读不到它", len(mod.Missing))).
+					FontSize(12).TextColor(t.Danger)
+			}
+		})
+		// The health badges sit before the controls: a phrase there would push
+		// the actions into wrapping.
+		if hasHealth {
+			a.healthStamp(c, health)
+		}
+		// Wrapping rather than shrinking to nothing: at a narrow window the
+		// text column can give up its width, but this cluster's controls cannot,
+		// so they take a second line under it instead of running past the row's
+		// right edge.
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().IgnoreInput(selecting).Children(func() {
+			// The update button keeps its place whether or not there is an
+			// update: a row that loses it would shift every control beside it,
+			// and a column of rows that do not line up reads as untidy rather
+			// than as a table.
+			slot := ui.Box(c).Width(listUpdateSlot).Shrink(0).Center()
+			if !work.hasUpdate {
+				slot.Invisible().AccessHidden(true)
+			}
+			slot.Children(func() {
+				if work.hasUpdate {
+					ui.PrimaryButton(c, "更新").
+						Label("更新 " + mod.ID).
+						Disabled(controlsOff || work.updating).
+						OnClick(func() { a.updateMod(mod.ID) })
+				}
+			})
+			// A mod can ship several files and the game need not load them
+			// all: this is where one variant is turned off without turning the
+			// whole mod off.
+			iconButton(c, iconFiles, "选择 "+mod.ID+" 的文件", "文件选择",
+				func() { a.openFiles(mod.ID) }).Disabled(controlsOff)
+			iconButton(c, iconUser, "指定 "+mod.ID+" 的角色", "角色分类",
+				func() { a.openHeroDialog(mod.ID) }).Disabled(controlsOff)
+			a.storeButton(c, mod, info, name)
+			ui.Switch(c, &enabled).
+				// The switch shows no text of its own, so it is named for
+				// assistive technology rather than left as an unnamed
+				// control.
+				Label("启用 " + mod.ID).
+				Disabled(controlsOff).
+				OnChange(func() {
+					a.setEnabled(mod.ID, enabled)
+				})
+			// The id is in the label as well as the name, because the icon
+			// reads as nothing and the dialog has to say which mod it takes.
+			dangerIconButton(c, iconTrash, "删除 "+mod.ID, "删除",
+				func() { a.deleteAsk = mod.ID }).Disabled(controlsOff)
+		})
+	})
 }
 
 // storeButton opens an installed mod's own page in the store, where its
@@ -1247,10 +1281,8 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 	if !ok {
 		return
 	}
-	ui.Button(c, "商店").
-		Label("在商店中查看 " + name).
-		Tooltip("在商店中查看 " + name).
-		OnClick(func() { a.openInStore(kind, id) })
+	iconButton(c, iconStore, "在商店中查看 "+name, "在商店中查看",
+		func() { a.openInStore(kind, id) })
 }
 
 // The grid layout's cells: the narrowest a card may be, and the room each row
@@ -1268,7 +1300,7 @@ func (a *app) storeButton(c *ui.Context, mod addons.Mod, info config.ModInfo, na
 // window adds columns instead of widening cards.
 const (
 	modCardMinWidth = 288
-	modCardHeight   = 310
+	modCardHeight   = 320
 )
 
 // modCardPicture is the room a grid card's picture is shown in, which is also
@@ -1291,89 +1323,106 @@ func (a *app) modCard(c *ui.Context, mod addons.Mod, info config.ModInfo,
 	selecting := a.modsSelecting
 	controlsOff := reading || selecting
 
-	ui.Column(c).Fill().Padding(10).Gap(4).
-		Background(t.Surface).Radius(8).
+	card := ui.Column(c).Fill().Padding(10).Gap(5).
+		Background(t.Surface).Border(1, t.Border).Radius(14).
 		OnClick(func() {
 			if selecting && !reading {
 				a.toggleModSelected(mod.ID)
 			}
-		}).
-		Children(func() {
-			ui.Row(c).WidthPercent(100).Height(float32(modCardPicture.H)).
-				Background(t.Background).Radius(6).Clip().
-				Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modCardPicture), modCardPicture, a.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
-						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
-				} else if info.Thumb == "" {
-					ui.Text(c, "无预览图").FontSize(11).TextColor(t.TextMuted)
-				}
-				// The checkbox lives on the cover's top-right corner, inside the
-				// picture's clipped box, so the action row below keeps its width
-				// for the switch and buttons. It is always there -- small, and
-				// clear of the thumbnail's subject in practice -- rather than
-				// appearing on hover and moving the target it asks to be hit.
-				ui.Box(c).Absolute().Top(4).Right(4).Children(func() {
-					a.modSelectCheckbox(c, mod, info, reading)
-				})
-			})
-			ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
-			ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
-				MaxLines(1).Ellipsis("…")
-			// The hero, the files and where the game loads them are one line:
-			// a card is a summary, and each of them on its own was a line the
-			// card had no room to spare.
-			ui.Text(c, modHeroSummary(a.heroFor(mod.ID, info), mod)).FontSize(12).
-				TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
-			// State as badges rather than sentences: the full wording -- what a
-			// check could not cover, which categories a problem is in -- is in
-			// the badge's tooltip.
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-				if hasHealth {
-					a.healthStamp(c, health)
-				}
-				if len(mod.Missing) > 0 {
-					chip(c, fmt.Sprintf("缺 %d 个文件", len(mod.Missing)), toneDanger,
-						"这些文件不在配置档目录里，游戏可能读不到它。")
-				}
-				switch {
-				case work.updateErr != "":
-					chip(c, "更新失败", toneDanger, work.updateErr)
-				case work.updating:
-					chip(c, "更新中", toneMuted, updateLine(work.update, work.updating, work.paused))
-				case work.hasUpdate:
-					// The date is on the badge rather than only in its tooltip:
-					// "there is a new version" without "how new" is the thing
-					// that leaves the user guessing.
-					chip(c, updateBadgeText(work), toneAccent, updateLine(work.update, false, work.paused))
-				}
-			})
-			ui.Spacer(c)
-			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).IgnoreInput(selecting).Children(func() {
-				ui.Switch(c, &enabled).
-					Label("启用 " + mod.ID).
-					Disabled(controlsOff).
-					OnChange(func() { a.setEnabled(mod.ID, enabled) })
-				if work.hasUpdate {
-					ui.Button(c, "更新").
-						Label("更新 " + mod.ID).
-						Disabled(controlsOff || work.updating).
-						OnClick(func() { a.updateMod(mod.ID) })
-				}
-				a.storeButton(c, mod, info, name)
-				ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
-					if m.Item("文件选择").Chosen() {
-						a.openFiles(mod.ID)
-					}
-					if m.Item("角色分类").Chosen() {
-						a.openHeroDialog(mod.ID)
-					}
-					if m.Item("删除").Danger().Chosen() {
-						a.deleteAsk = mod.ID
-					}
-				}).Label("更多操作 " + name).Disabled(controlsOff)
+		})
+	hovered := card.Hovered() && !reading && !selecting
+	switch {
+	case selecting && a.modSelected(mod.ID):
+		card.Background(accentSoft(t)).Border(1, t.Accent)
+	case hovered:
+		card.Background(t.SurfaceHover).Border(1, t.Accent.Mix(t.Surface, 0.55)).
+			Shadow(0, 10, 24, 0, shadowColor(t))
+	default:
+		card.Shadow(0, 1, 2, 0, shadowColor(t))
+	}
+	card.Transition(cardTransition)
+	if hovered {
+		card.AnimatePose(ui.Pose{Y: -2}, ui.Snappy)
+	} else {
+		card.AnimatePose(ui.Pose{}, ui.Snappy)
+	}
+	card.Children(func() {
+		ui.Row(c).WidthPercent(100).Height(float32(modCardPicture.H)).
+			Background(t.Background).Radius(10).Clip().
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			if bitmap := a.thumbnails.get(a.cardPicture(info.ThumbLarge, info.Thumb, modCardPicture), modCardPicture, a.invalidate); bitmap != nil {
+				ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+					ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
+			} else if info.Thumb == "" {
+				ui.Icon(c, iconMods()).Size(24, 24).TextColor(t.Border)
+			}
+			// The checkbox lives on the cover's top-right corner, inside the
+			// picture's clipped box, so the action row below keeps its width
+			// for the switch and buttons. It is always there -- small, and
+			// clear of the thumbnail's subject in practice -- rather than
+			// appearing on hover and moving the target it asks to be hit.
+			ui.Box(c).Absolute().Top(4).Right(4).Padding(2).Radius(7).
+				Background(t.Surface).Children(func() {
+				a.modSelectCheckbox(c, mod, info, reading)
 			})
 		})
+		ui.Text(c, name).Bold().FontSize(15).MaxLines(1).Ellipsis("…")
+		ui.Text(c, modMeta(mod.ID, info)).FontSize(12).TextColor(t.TextMuted).
+			MaxLines(1).Ellipsis("…")
+		// The hero, the files and where the game loads them are one line:
+		// a card is a summary, and each of them on its own was a line the
+		// card had no room to spare.
+		ui.Text(c, modHeroSummary(a.heroFor(mod.ID, info), mod)).FontSize(12).
+			TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+		// State as badges rather than sentences: the full wording -- what a
+		// check could not cover, which categories a problem is in -- is in
+		// the badge's tooltip.
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if hasHealth {
+				a.healthStamp(c, health)
+			}
+			if len(mod.Missing) > 0 {
+				chip(c, fmt.Sprintf("缺 %d 个文件", len(mod.Missing)), toneDanger,
+					"这些文件不在配置档目录里，游戏可能读不到它。")
+			}
+			switch {
+			case work.updateErr != "":
+				chip(c, "更新失败", toneDanger, work.updateErr)
+			case work.updating:
+				chip(c, "更新中", toneMuted, updateLine(work.update, work.updating, work.paused))
+			case work.hasUpdate:
+				// The date is on the badge rather than only in its tooltip:
+				// "there is a new version" without "how new" is the thing
+				// that leaves the user guessing.
+				chip(c, updateBadgeText(work), toneAccent, updateLine(work.update, false, work.paused))
+			}
+		})
+		ui.Spacer(c)
+		ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).IgnoreInput(selecting).Children(func() {
+			ui.Switch(c, &enabled).
+				Label("启用 " + mod.ID).
+				Disabled(controlsOff).
+				OnChange(func() { a.setEnabled(mod.ID, enabled) })
+			if work.hasUpdate {
+				ui.PrimaryButton(c, "更新").
+					Label("更新 " + mod.ID).
+					Disabled(controlsOff || work.updating).
+					OnClick(func() { a.updateMod(mod.ID) })
+			}
+			a.storeButton(c, mod, info, name)
+			ui.PopoverMenuButton(c, "更多", func(m *ui.Menu) {
+				if m.Item("文件选择").Chosen() {
+					a.openFiles(mod.ID)
+				}
+				if m.Item("角色分类").Chosen() {
+					a.openHeroDialog(mod.ID)
+				}
+				if m.Item("删除").Danger().Chosen() {
+					a.deleteAsk = mod.ID
+				}
+			}).Label("更多操作 " + name).Disabled(controlsOff)
+		})
+	})
 }
 
 // deleteDialog asks before a mod is deleted, which takes its files with it and
@@ -1613,9 +1662,12 @@ func enabledModIDs(mods []addons.Mod) []string {
 	return ids
 }
 
-// setModSelected records one checkbox. It runs on the main thread, where the
-// view built it, but the map is mu-guarded so the batch goroutine's prune and
-// the view's snapshot read the same map without racing.
+// setModSelected records one checkbox. Checking a mod also enters selection
+// mode, so that once the user has started picking mods with the checkboxes,
+// clicking the rest of a row or card toggles it as well; the mode itself ends
+// only by 取消选择 / Esc / the 取消 button. It runs on the main thread, where
+// the view built it, but the map is mu-guarded so the batch goroutine's prune
+// and the view's snapshot read the same map without racing.
 func (a *app) setModSelected(id string, on bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -1624,6 +1676,7 @@ func (a *app) setModSelected(id string, on bool) {
 	}
 	if on {
 		a.modsSelected[id] = true
+		a.modsSelecting = true
 	} else {
 		delete(a.modsSelected, id)
 	}
@@ -2131,22 +2184,54 @@ func fileExists(path string) bool {
 
 func (a *app) settingsPage(c *ui.Context) {
 	s := a.state()
+	t := c.Theme()
+	width, _ := c.Size()
 	// The page scrolls: the server list alone can be twenty rows, and the
-	// sections below it must stay reachable in a short window.
+	// sections below it must stay reachable in a short window. On a wide
+	// window the sections sit in two columns, which keeps the whole of them
+	// above the fold; a narrower window stacks them in one column. The column
+	// is bounded so an ultrawide window does not stretch every control across
+	// the page.
 	ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-		ui.Column(c).FillWidth().Padding(24).Gap(20).Children(func() {
-			ui.Text(c, "设置").FontSize(22).Bold()
-			a.installSection(c, s)
-			a.gameInfoSection(c, s)
-			a.pathSection(c, s)
-			a.themeSection(c, s)
-			a.fileserverSection(c, s)
-			a.proxySection(c)
-			a.cacheSection(c, s)
-			a.skinsSection(c, s)
-			a.appUpdateSection(c)
-			a.healthSection(c, s)
-			a.aboutSection(c)
+		ui.Row(c).FillWidth().Justify(ui.Center).Padding(24, 24, 28, 24).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(1060).Gap(14).Children(func() {
+				ui.Column(c).Gap(2).Padding(0, 0, 2, 0).Children(func() {
+					ui.Text(c, "设置").FontSize(24).Bold()
+					ui.Text(c, "管理游戏目录、外观、下载、更新与兼容性。").
+						FontSize(12).TextColor(t.TextMuted)
+				})
+				if width >= 1040 {
+					ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(14).Children(func() {
+						ui.Column(c).Grow(1).Gap(14).Children(func() {
+							a.gameInfoSection(c, s)
+							a.installSection(c, s)
+							a.pathSection(c, s)
+							a.themeSection(c, s)
+							a.proxySection(c)
+						})
+						ui.Column(c).Grow(1).Gap(14).Children(func() {
+							a.fileserverSection(c, s)
+							a.skinsSection(c, s)
+							a.appUpdateSection(c)
+							a.cacheSection(c, s)
+							a.healthSection(c, s)
+							a.aboutSection(c)
+						})
+					})
+					return
+				}
+				a.gameInfoSection(c, s)
+				a.installSection(c, s)
+				a.pathSection(c, s)
+				a.themeSection(c, s)
+				a.fileserverSection(c, s)
+				a.proxySection(c)
+				a.cacheSection(c, s)
+				a.skinsSection(c, s)
+				a.appUpdateSection(c)
+				a.healthSection(c, s)
+				a.aboutSection(c)
+			})
 		})
 	})
 }
@@ -2156,57 +2241,76 @@ func (a *app) settingsPage(c *ui.Context) {
 // mods stop loading with nothing on screen to say why.
 func (a *app) gameInfoSection(c *ui.Context, s state) {
 	t := c.Theme()
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "游戏配置").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconShield()).Size(15, 15).TextColor(t.Accent)
+			ui.Text(c, "游戏配置").FontSize(15).Bold()
+		})
 		switch {
 		case s.install == nil:
-			ui.Text(c, "先指定游戏目录。").TextColor(t.TextMuted)
+			ui.Text(c, "先指定游戏目录。").FontSize(12).TextColor(t.TextMuted)
 		case s.patching:
-			ui.Text(c, "正在应用…").TextColor(t.TextMuted)
+			ui.Text(c, "正在应用…").FontSize(12).TextColor(t.TextMuted)
 		case s.modsDisabled:
 			ui.Text(c, "模组已停用，游戏不会加载模组目录。在「模组管理」页打开「启用模组」即可恢复。").
-				TextColor(t.TextMuted)
+				FontSize(12).TextColor(t.Warning)
+			field(c, "gameinfo.gi", s.gameInfo.Path)
 		case s.gameInfo.ModPaths:
-			ui.Text(c, "已应用，游戏会加载模组目录。").TextColor(t.TextMuted)
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconCheck()).Size(13, 13).TextColor(t.Success)
+				ui.Text(c, "已应用，游戏会加载模组目录。").FontSize(12).TextColor(t.Success)
+			})
 			field(c, "gameinfo.gi", s.gameInfo.Path)
 		case s.vanillaPending:
-			ui.Text(c, "这次启动不加载模组，退出游戏后会自动恢复。").TextColor(t.TextMuted)
+			ui.Text(c, "这次启动不加载模组，退出游戏后会自动恢复。").
+				FontSize(12).TextColor(t.TextMuted)
 		default:
-			ui.Text(c, "还没应用。游戏不会去读模组目录，除非 gameinfo.gi 里写上它们。").
-				TextColor(t.Danger)
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconAlert()).Size(13, 13).TextColor(t.Danger)
+				ui.Text(c, "还没应用。游戏不会去读模组目录，除非 gameinfo.gi 里写上它们。").
+					FontSize(12).TextColor(t.Danger)
+			})
 		}
 		// Shown beside a state that is otherwise fine: a write that failed is
 		// worth saying even when the file was left in the right shape.
 		if s.gameInfoErr != "" && !s.patching {
-			ui.Text(c, s.gameInfoErr).TextColor(t.Danger)
+			ui.Text(c, s.gameInfoErr).FontSize(12).TextColor(t.Danger)
 		}
 		if s.blocked != "" {
-			ui.Text(c, s.blocked).TextColor(t.Danger)
+			ui.Text(c, s.blocked).FontSize(12).TextColor(t.Danger)
+		}
+		if s.install != nil {
+			// In a row so the button takes its own width, as the ones below do.
+			ui.Row(c).Children(func() {
+				// Disabled while mods are switched off: applying would write
+				// the mod paths back while the switch still says off, which is
+				// the contradiction the section above spells out. Turning mods
+				// on in the launch row is what applies them.
+				apply := ui.PrimaryButton(c, "").
+					Label("应用模组路径").
+					Disabled(s.patching || s.looking || s.gameRunning || s.modsDisabled).
+					OnClick(a.applyGameInfo)
+				apply.Children(func() { actionIcon(c, iconRefresh, "应用模组路径") })
+			})
 		}
 	})
-	if s.install != nil {
-		// In a row so the button takes its own width, as the ones below do.
-		ui.Row(c).Children(func() {
-			// Disabled while mods are switched off: applying would write the
-			// mod paths back while the switch still says off, which is the
-			// contradiction the section above spells out. Turning mods on in
-			// the launch row is what applies them.
-			ui.Button(c, "应用模组路径").
-				Disabled(s.patching || s.looking || s.gameRunning || s.modsDisabled).
-				OnClick(a.applyGameInfo)
-		})
-	}
 }
 
 // installSection shows where the game is, and whether the app found it itself
 // or was pointed at it.
 func (a *app) installSection(c *ui.Context, s state) {
 	t := c.Theme()
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "游戏目录").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconFolder()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "游戏目录").FontSize(15).Bold()
+		})
 		switch {
 		case s.looking:
-			ui.Text(c, "正在查找…").TextColor(t.TextMuted)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "正在查找…").FontSize(12).TextColor(t.TextMuted)
+			})
 		case s.install != nil:
 			field(c, "游戏", s.install.GamePath)
 			if s.pinned != "" {
@@ -2220,12 +2324,12 @@ func (a *app) installSection(c *ui.Context, s state) {
 				field(c, "构建号", s.install.BuildID)
 			}
 		default:
-			ui.Text(c, "尚未查找").TextColor(t.TextMuted)
+			ui.Text(c, "尚未查找").FontSize(12).TextColor(t.TextMuted)
 		}
 		// Shown beside a successful lookup too: a settings file that could not
 		// be written is worth saying even when the game was found.
 		if s.lookErr != "" && !s.looking {
-			ui.Text(c, s.lookErr).TextColor(t.Danger)
+			ui.Text(c, s.lookErr).FontSize(12).TextColor(t.Danger)
 		}
 	})
 }
@@ -2233,8 +2337,12 @@ func (a *app) installSection(c *ui.Context, s state) {
 // pathSection lets the user point the app at the game themselves, which is the
 // way out when detection finds nothing.
 func (a *app) pathSection(c *ui.Context, s state) {
-	ui.Field(c, "手动指定目录", func() {
-		ui.Row(c).Fill().Gap(8).AlignItems(ui.Center).Children(func() {
+	t := c.Theme()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Text(c, "手动指定目录").FontSize(15).Bold()
+		ui.Text(c, "选到游戏自己的那一层，就是包含 game/citadel 的目录。").
+			FontSize(12).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c, &a.pathInput).
 				Fill().
 				Placeholder("包含 game/citadel 的目录").
@@ -2243,19 +2351,25 @@ func (a *app) pathSection(c *ui.Context, s state) {
 				a.browse(a.pathInput)
 			})
 		})
-	}).Description("选到游戏自己的那一层，就是包含 game/citadel 的目录。")
-
-	ui.Row(c).Gap(8).Children(func() {
-		ui.Button(c, "使用此目录").Disabled(s.looking).OnClick(a.usePath)
-		ui.Button(c, "重新检测").Disabled(s.looking).OnClick(a.detect)
+		ui.Row(c).Gap(8).Children(func() {
+			use := ui.Button(c, "").Disabled(s.looking).OnClick(a.usePath)
+			use.Children(func() { actionIcon(c, iconCheck, "使用此目录") })
+			detect := ui.Button(c, "").Disabled(s.looking).OnClick(a.detect)
+			detect.Children(func() { actionIcon(c, iconRefresh, "重新检测") })
+		})
 	})
 }
 
 // themeSection lets the user pick the appearance, or leave it to the desktop,
 // which is what a first run does.
 func (a *app) themeSection(c *ui.Context, s state) {
-	ui.Field(c, "外观", func() {
-		// In a row so the control takes its own width rather than the field's.
+	t := c.Theme()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconMonitor()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "外观").FontSize(15).Bold()
+		})
+		// In a row so the control takes its own width rather than the card's.
 		ui.Row(c).Children(func() {
 			// A local copy, which the control writes the chosen index into
 			// before its notice runs: what was chosen is what the control left
@@ -2265,7 +2379,8 @@ func (a *app) themeSection(c *ui.Context, s state) {
 				a.setTheme(themeSources[chosen])
 			})
 		})
-	}).Description("「跟随系统」随桌面的浅色 / 深色切换。")
+		ui.Text(c, "「跟随系统」随桌面的浅色 / 深色切换。").FontSize(12).TextColor(t.TextMuted)
+	})
 }
 
 // field shows a label above a value the user can select and copy.
@@ -2274,8 +2389,8 @@ func field(c *ui.Context, label, value string) {
 		return
 	}
 	ui.Column(c).Gap(2).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(c.Theme().TextMuted)
-		ui.Text(c, value).Selectable()
+		ui.Text(c, label).FontSize(11).TextColor(c.Theme().TextMuted)
+		ui.Text(c, value).FontSize(13).Selectable()
 	})
 }
 
@@ -2288,20 +2403,24 @@ func (a *app) cacheSection(c *ui.Context, s state) {
 	}
 	t := c.Theme()
 	bytes, pictures := a.imageCache.Stats()
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "图片缓存").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconDatabase()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "图片缓存").FontSize(15).Bold()
+		})
 		ui.Text(c, fmt.Sprintf("已用 %s，共 %s 张，上限 %s",
 			formatBytes(bytes), thousands(pictures), formatBytes(a.imageCache.Budget()))).
-			TextColor(t.TextMuted)
+			FontSize(13)
 		ui.Text(c, "看过的图片会留在磁盘上，下次打开不再下载；超过上限时，最久没看的会被删掉。").
 			FontSize(12).TextColor(t.TextMuted)
 		if s.cacheErr != "" {
-			ui.Text(c, s.cacheErr).TextColor(t.Danger)
+			ui.Text(c, s.cacheErr).FontSize(12).TextColor(t.Danger)
 		}
 		ui.Row(c).Children(func() {
-			ui.Button(c, "清除缓存").
+			clear := ui.Button(c, "").
 				Disabled(s.cacheBusy).
 				OnClick(a.clearImageCache)
+			clear.Children(func() { actionIcon(c, iconTrash, "清除缓存") })
 		})
 	})
 }
@@ -2309,8 +2428,12 @@ func (a *app) cacheSection(c *ui.Context, s state) {
 // aboutSection shows which build is running: the version, and the commit it
 // came from, which is what a bug report needs to name it.
 func (a *app) aboutSection(c *ui.Context) {
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "关于").Bold()
+	t := c.Theme()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconInfo()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "关于").FontSize(15).Bold()
+		})
 		field(c, "版本", about.Version)
 		field(c, "提交", about.Commit())
 	})
@@ -2728,17 +2851,24 @@ func (a *app) appearance() mygo.ThemeSource {
 
 // paint decides the appearance of the frame.
 //
-// 「跟随系统」is left to the theme the frame was built with, which comes from the
-// desktop and follows it. The two explicit ones are put on the frame here
-// instead: on Linux the theme the frame is built with comes from the desktop
-// whatever the module was told, so a request for light on a desktop set to dark
-// would draw dark.
+// The frame is drawn in the app's own palettes (theme.go) rather than Mygo's
+// stock ones. 「跟随系统」reads the appearance the frame was built with, which
+// follows the desktop, and picks the matching palette; the two explicit ones
+// pick theirs regardless of the desktop. Doing this here rather than leaving
+// the built-in theme in place is what keeps the first frame and every system
+// switch in the app's colors on all platforms.
 func (a *app) paint(c *ui.Context) {
+	dark := c.Theme().Dark
 	switch a.appearance() {
 	case mygo.ThemeLight:
-		c.SetTheme(ui.LightTheme())
+		dark = false
 	case mygo.ThemeDark:
-		c.SetTheme(ui.DarkTheme())
+		dark = true
+	}
+	if dark {
+		c.SetTheme(darkTheme())
+	} else {
+		c.SetTheme(lightTheme())
 	}
 }
 

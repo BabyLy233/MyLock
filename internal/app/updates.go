@@ -555,8 +555,11 @@ func (a *app) updateFilesDialog(c *ui.Context) {
 
 	open := true
 	ui.Modal(c, &open, func() {
-		ui.Column(c).Width(460).Gap(10).Children(func() {
-			ui.Text(c, "选择更新文件").FontSize(18).Bold()
+		dialogPanel(c, 520, func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconRefresh()).Size(17, 17).TextColor(t.Accent)
+				ui.Text(c, "选择更新文件").FontSize(18).Bold()
+			})
 			ui.Text(c, name+"（#"+state.ask+"）").FontSize(12).TextColor(t.TextMuted)
 			// When the author last changed it, and when this machine got it:
 			// the two dates that say whether what is installed is old.

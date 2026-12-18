@@ -246,8 +246,11 @@ func (a *app) filesDialog(c *ui.Context) {
 
 	open := true
 	ui.Modal(c, &open, func() {
-		ui.Column(c).Width(460).Gap(10).Children(func() {
-			ui.Text(c, "管理文件").FontSize(18).Bold()
+		dialogPanel(c, 480, func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconFiles()).Size(17, 17).TextColor(t.Accent)
+				ui.Text(c, "管理文件").FontSize(18).Bold()
+			})
 			ui.Text(c, name+"（#"+id+"）").FontSize(12).TextColor(t.TextMuted)
 
 			if state.busy {
@@ -260,7 +263,7 @@ func (a *app) filesDialog(c *ui.Context) {
 					FontSize(12).TextColor(t.TextMuted)
 				// A mod can ship up to a shard's worth of files, so the list
 				// scrolls rather than growing the dialog past the window.
-				height := float32(len(state.files)*30 + 4)
+				height := float32(len(state.files)*32 + 8)
 				if height > 340 {
 					height = 340
 				}
@@ -269,9 +272,12 @@ func (a *app) filesDialog(c *ui.Context) {
 						for _, file := range state.files {
 							file := file
 							picked := state.picked[file.Name]
-							ui.Checkbox(c, &picked, file.Name).
-								Disabled(state.applying).
-								OnChange(func() { a.pickFile(file.Name, picked) })
+							ui.Row(c).FillWidth().Padding(8, 10).Radius(8).
+								Background(t.Background).Children(func() {
+								ui.Checkbox(c, &picked, file.Name).
+									Disabled(state.applying).
+									OnChange(func() { a.pickFile(file.Name, picked) })
+							})
 						}
 					})
 				})

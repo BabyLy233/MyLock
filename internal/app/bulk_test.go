@@ -382,3 +382,32 @@ func TestBulkSwitchIsRefusedWhileTheGameRuns(t *testing.T) {
 		t.Errorf("the refusal does not say why: %q", a.state().blocked)
 	}
 }
+
+// Ticking a mod's own checkbox starts selection mode, so the rest of the rows
+// and cards can then be clicked to select them without going through the
+// toolbar's 选择 button.
+func TestCheckingAModStartsSelectionMode(t *testing.T) {
+	a, tt, _ := bulkApp(t)
+	tt.Frame()
+
+	if err := tt.Click("选择 111"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.modsSelecting {
+		t.Fatal("checking a mod did not enter selection mode")
+	}
+	if !a.modSelected("111") {
+		t.Fatal("the clicked checkbox is not checked")
+	}
+
+	r, ok := tt.Find("222")
+	if !ok {
+		t.Fatalf("mod 222 is not shown: %q", tt.Texts())
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if !a.modSelected("222") {
+		t.Error("clicking the row body after ticking a checkbox did not check it")
+	}
+}

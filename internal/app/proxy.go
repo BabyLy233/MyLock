@@ -178,8 +178,11 @@ func (a *app) testProxy() {
 // that can reach GameBanana is what makes all three work.
 func (a *app) proxySection(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "网络代理").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconGlobe()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "网络代理").FontSize(15).Bold()
+		})
 		ui.Text(c, "商店请求、图片和模组下载都通过代理服务器。关闭时跟随系统的代理环境变量（如果有）。应用自身的更新不受此设置影响。").
 			FontSize(12).TextColor(t.TextMuted)
 
@@ -190,7 +193,7 @@ func (a *app) proxySection(c *ui.Context) {
 					a.proxyErr = ""
 					a.proxyNotice = ""
 				})
-			ui.Text(c, "启用代理")
+			ui.Text(c, "启用代理").FontSize(13)
 		})
 
 		// The fields and the buttons below the switch stay on the page when
@@ -243,7 +246,10 @@ func (a *app) proxySection(c *ui.Context) {
 
 		switch {
 		case a.proxyTesting:
-			ui.Text(c, "正在通过代理连接 GameBanana…").FontSize(12).TextColor(t.TextMuted)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "正在通过代理连接 GameBanana…").FontSize(12).TextColor(t.TextMuted)
+			})
 		case a.proxyErr != "":
 			ui.Text(c, a.proxyErr).FontSize(12).TextColor(t.Danger)
 		case a.proxyNotice != "":

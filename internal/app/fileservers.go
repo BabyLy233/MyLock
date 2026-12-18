@@ -242,8 +242,11 @@ func (a *app) fileserverSection(c *ui.Context, s state) {
 	// app held when the frame was built.
 	preference := fileserverSelection(s)
 
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "下载路由").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconGlobe()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "下载路由").FontSize(15).Bold()
+		})
 		ui.Text(c, "下载模组时用哪台 GameBanana 文件服务器。默认走 GameBanana 自己给的地址；自动选最近一小时吞吐量最高的一台；也可以指定一台。").
 			FontSize(12).TextColor(t.TextMuted)
 
@@ -257,7 +260,7 @@ func (a *app) fileserverSection(c *ui.Context, s state) {
 				// A grid of cards rather than a row each: there can be more
 				// than twenty, and a card carries the same naming and numbers
 				// in a third of the height.
-				ui.Grid(c).Columns(3).Gap(8).Children(func() {
+				ui.Grid(c).Columns(2).Gap(8).Children(func() {
 					for _, server := range s.fileservers {
 						a.fileserverCard(c, &preference, server, s.fileserverLatency)
 					}
@@ -276,7 +279,10 @@ func (a *app) fileserverSection(c *ui.Context, s state) {
 
 		switch {
 		case s.fileserversBusy:
-			ui.Text(c, "正在读取服务器列表…").FontSize(12).TextColor(t.TextMuted)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "正在读取服务器列表…").FontSize(12).TextColor(t.TextMuted)
+			})
 		case s.fileserversErr != "":
 			ui.Text(c, "读不到服务器列表："+s.fileserversErr).FontSize(12).TextColor(t.Danger)
 		case s.probingFileservers:
@@ -291,17 +297,21 @@ func (a *app) fileserverSection(c *ui.Context, s state) {
 func (a *app) fileserverCard(c *ui.Context, preference *string, server gb.Fileserver, latencies map[string]int64) {
 	t := c.Theme()
 	selected := *preference == server.ID
-	background, border := t.Surface, t.Border
+	background, border := t.Background, t.Border
 	if selected {
 		// Tinted rather than filled: the card keeps its place in the grid while
 		// saying it is the one chosen.
-		background = t.Surface.Mix(t.Accent, 0.12)
+		background = accentSoft(t)
 		border = t.Accent
 	}
 
 	card := ui.RadioBase(c, preference, server.ID).
 		Padding(t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).
-		Background(background).Radius(8).Border(1, border)
+		Background(background).Radius(10).Border(1, border)
+	if card.Hovered() && !selected {
+		card.Background(t.SurfaceHover)
+	}
+	card.Transition(quickTransition)
 	card.Children(func() {
 		ui.Box(c).Size(t.Space(2), t.Space(2)).Radius(t.Space(1)).
 			Background(fileserverStateColor(t, server.State))

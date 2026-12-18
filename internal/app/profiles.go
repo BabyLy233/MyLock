@@ -671,25 +671,30 @@ func (a *app) profilesDialog(c *ui.Context) {
 	// rather than making the dialog taller than the window.
 	height := min(float32(360), 24+float32(len(rows))*64)
 	ui.Modal(c, &a.profilesOpen, func() {
-		ui.Text(c, "配置档").FontSize(18).Bold()
-		ui.Text(c, "每个配置档有自己的模组清单和文件。切换会改写游戏的搜索路径，游戏运行中不能切换。").
-			FontSize(12).TextColor(t.TextMuted)
-		if ps.err != "" {
-			ui.Text(c, ps.err).FontSize(12).TextColor(t.Danger)
-		}
-		ui.Scroll(c).Height(height).Gap(8).Children(func() {
-			for _, row := range rows {
-				a.profileRow(c, row, ps.busy)
-			}
-		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Button(c, "新建配置档").Disabled(ps.busy).OnClick(func() {
-				a.newProfileName, a.newProfileDesc = "", ""
-				a.newProfileOpen = true
+		dialogPanel(c, 560, func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconMods()).Size(17, 17).TextColor(t.Accent)
+				ui.Text(c, "配置档").FontSize(18).Bold()
 			})
-			ui.Button(c, "从目录同步").Disabled(ps.busy).OnClick(a.syncProfiles)
-			ui.Spacer(c)
-			ui.Button(c, "关闭").OnClick(func() { a.profilesOpen = false })
+			ui.Text(c, "每个配置档有自己的模组清单和文件。切换会改写游戏的搜索路径，游戏运行中不能切换。").
+				FontSize(12).TextColor(t.TextMuted)
+			if ps.err != "" {
+				ui.Text(c, ps.err).FontSize(12).TextColor(t.Danger)
+			}
+			ui.Scroll(c).Height(height).Gap(6).Children(func() {
+				for _, row := range rows {
+					a.profileRow(c, row, ps.busy)
+				}
+			})
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Button(c, "新建配置档").Disabled(ps.busy).OnClick(func() {
+					a.newProfileName, a.newProfileDesc = "", ""
+					a.newProfileOpen = true
+				})
+				ui.Button(c, "从目录同步").Disabled(ps.busy).OnClick(a.syncProfiles)
+				ui.Spacer(c)
+				ui.Button(c, "关闭").OnClick(func() { a.profilesOpen = false })
+			})
 		})
 	})
 }
@@ -698,15 +703,16 @@ func (a *app) profilesDialog(c *ui.Context) {
 // can be done to it.
 func (a *app) profileRow(c *ui.Context, row profileRow, busy bool) {
 	t := c.Theme()
-	ui.Row(c).Fill().Padding(8).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().Padding(10, 12).Gap(8).AlignItems(ui.Center).
+		Background(t.Background).Border(1, t.Border).Radius(10).Children(func() {
 		ui.Column(c).Fill().Gap(2).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, row.name).Bold()
 				switch {
 				case row.current:
-					ui.Text(c, "使用中").FontSize(12).TextColor(t.Success)
+					chip(c, "使用中", toneSuccess, "")
 				case !row.present:
-					ui.Text(c, "目录不存在").FontSize(12).TextColor(t.Danger)
+					chip(c, "目录不存在", toneDanger, "")
 				}
 			})
 			ui.Text(c, row.detail).FontSize(12).TextColor(t.TextMuted).Selectable()
@@ -738,17 +744,19 @@ func (a *app) newProfileDialog(c *ui.Context) {
 		a.createProfile(name, description)
 	}
 	ui.Modal(c, &a.newProfileOpen, func() {
-		ui.Text(c, "新建配置档").FontSize(18).Bold()
-		ui.Text(c, "新配置档是空的，模组要重新安装。").FontSize(12).TextColor(t.TextMuted)
-		ui.Field(c, "名称", func() {
-			ui.TextInput(c, &a.newProfileName).Placeholder("例如：测试服").OnSubmit(create)
-		})
-		ui.Field(c, "描述", func() {
-			ui.TextInput(c, &a.newProfileDesc).Placeholder("可以留空")
-		})
-		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			ui.Button(c, "取消").OnClick(func() { a.newProfileOpen = false })
-			ui.PrimaryButton(c, "创建").OnClick(create)
+		dialogPanel(c, 440, func() {
+			ui.Text(c, "新建配置档").FontSize(18).Bold()
+			ui.Text(c, "新配置档是空的，模组要重新安装。").FontSize(12).TextColor(t.TextMuted)
+			ui.Field(c, "名称", func() {
+				ui.TextInput(c, &a.newProfileName).Placeholder("例如：测试服").OnSubmit(create)
+			})
+			ui.Field(c, "描述", func() {
+				ui.TextInput(c, &a.newProfileDesc).Placeholder("可以留空")
+			})
+			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+				ui.Button(c, "取消").OnClick(func() { a.newProfileOpen = false })
+				ui.PrimaryButton(c, "创建").OnClick(create)
+			})
 		})
 	})
 }

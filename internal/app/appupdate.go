@@ -37,10 +37,13 @@ func (h updaterHooks) canUpdate() bool { return h.Ready }
 func (a *app) appUpdateSection(c *ui.Context) {
 	t := c.Theme()
 	h := a.appUpdates
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "应用更新").Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconRefresh()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "应用更新").FontSize(15).Bold()
+		})
 		if !h.canUpdate() {
-			ui.Text(c, "这个版本不能自行更新。").TextColor(t.TextMuted)
+			ui.Text(c, "这个版本不能自行更新。").FontSize(12).TextColor(t.TextMuted)
 			ui.Text(c, updateUnavailableReason()).FontSize(12).TextColor(t.TextMuted)
 			return
 		}
@@ -69,11 +72,12 @@ func (a *app) appUpdateSection(c *ui.Context) {
 			}
 		}
 		ui.Row(c).Children(func() {
-			ui.Button(c, "检查更新").OnClick(func() {
+			check := ui.Button(c, "").OnClick(func() {
 				if h.Check != nil {
 					h.Check()
 				}
 			})
+			check.Children(func() { actionIcon(c, iconRefresh, "检查更新") })
 		})
 		ui.Text(c, "更新包带签名，下载后会先校验再替换，重启应用后生效。").
 			FontSize(12).TextColor(t.TextMuted)

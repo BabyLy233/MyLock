@@ -217,38 +217,50 @@ func (s *store) view(c *ui.Context) {
 		s.loadCategories()
 	}
 	state := s.shown()
+	t := c.Theme()
 	s.conflictDialog(c)
 
-	ui.Column(c).Fill().Padding(24).Gap(16).Justify(ui.Start).Children(func() {
+	ui.Column(c).Fill().Padding(24, 24, 18, 24).Gap(14).Justify(ui.Start).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "模组商店").FontSize(22).Bold()
+			ui.Column(c).Gap(2).Children(func() {
+				ui.Text(c, "模组商店").FontSize(24).Bold()
+				ui.Text(c, "浏览 GameBanana 上 Deadlock 的模组、音效与制作中作品。").
+					FontSize(12).TextColor(t.TextMuted)
+			})
+			ui.Spacer(c)
 			ui.TextInput(c, &s.query).
-				Width(280).
+				Width(300).
 				Placeholder("搜索模组，或粘贴分享链接…").
 				OnSubmit(s.applySearch)
-			ui.Button(c, "搜索").OnClick(s.applySearch)
+			search := ui.Button(c, "").Label("搜索").OnClick(s.applySearch)
+			search.Children(func() { actionIcon(c, iconSearch, "搜索") })
 		})
 
-		ui.Row(c).FillWidth().Gap(24).AlignItems(ui.Center).Children(func() {
-			kind := s.kind
-			ui.Tabs(c, &kind, kindLabels...).OnChange(func() {
-				// The three kinds have category trees of their own, so what
-				// was chosen for one means nothing for another.
-				s.kind = kind
-				s.category, s.hero = "", ""
-				s.pendingHeroSearch = false
-				s.resetCategories()
-				s.loadCategories()
-				s.search()
+		// The filters live in one panel so the listing keeps a single calm
+		// band above it rather than a scatter of controls on the page.
+		ui.Column(c).FillWidth().Padding(12).Gap(10).
+			Background(t.Surface).Border(1, t.Border).Radius(14).
+			Shadow(0, 1, 2, 0, shadowColor(t)).Children(func() {
+			ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Wrap().Children(func() {
+				kind := s.kind
+				ui.Tabs(c, &kind, kindLabels...).OnChange(func() {
+					// The three kinds have category trees of their own, so what
+					// was chosen for one means nothing for another.
+					s.kind = kind
+					s.category, s.hero = "", ""
+					s.pendingHeroSearch = false
+					s.resetCategories()
+					s.loadCategories()
+					s.search()
+				})
+				order := s.order
+				ui.Tabs(c, &order, orderLabels...).OnChange(func() {
+					s.order = order
+					s.search()
+				})
 			})
-			order := s.order
-			ui.Tabs(c, &order, orderLabels...).OnChange(func() {
-				s.order = order
-				s.search()
-			})
+			s.filterRow(c, state)
 		})
-
-		s.filterRow(c, state)
 
 		if state.opened {
 			s.detail(c, state)
@@ -263,12 +275,14 @@ func (s *store) view(c *ui.Context) {
 func (s *store) filterRow(c *ui.Context, state shown) {
 	t := c.Theme()
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.End).Wrap().Children(func() {
 			s.categorySelect(c, state)
 			s.subcategorySelect(c, state)
-			hide := state.hideNSFW
-			ui.Checkbox(c, &hide, "隐藏 NSFW").OnChange(func() {
-				s.setHideNSFW(hide)
+			ui.Column(c).Gap(4).Children(func() {
+				hide := state.hideNSFW
+				ui.Checkbox(c, &hide, "隐藏 NSFW").OnChange(func() {
+					s.setHideNSFW(hide)
+				})
 			})
 			if state.hiddenNSFW > 0 {
 				ui.Text(c, fmt.Sprintf("本页隐藏了 %d 个", state.hiddenNSFW)).
@@ -698,26 +712,40 @@ func (s *store) list(c *ui.Context, state shown) {
 	t := c.Theme()
 	switch {
 	case state.loading && len(state.items) == 0:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c)
-			ui.Text(c, "正在读取商店…").TextColor(t.TextMuted)
+		ui.Column(c).FillWidth().Gap(10).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, "正在读取商店…").FontSize(12).TextColor(t.TextMuted)
+			})
+			ui.Row(c).FillWidth().Gap(12).Children(func() {
+				for range 4 {
+					ui.Column(c).Grow(1).Height(float32(cardPicture.H)+70).
+						Background(t.Surface).Border(1, t.Border).Radius(14)
+				}
+			})
 		})
 		return
 	case state.err != "" && len(state.items) == 0:
-		ui.Text(c, state.err).TextColor(t.Danger)
-		ui.Row(c).Children(func() {
+		emptyState(c, iconAlert, "读不到模组商店", state.err, func() {
 			ui.Button(c, "重试").OnClick(s.load)
 		})
 		return
 	case len(state.items) == 0:
-		ui.Text(c, "没有找到模组。").TextColor(t.TextMuted)
+		emptyState(c, iconStore, "没有找到模组。",
+			"换个分类、搜索词，或者之后再试试。", nil)
 		return
 	}
 
 	// A failure beside a listing that is still up is worth showing: what is
 	// below is the listing from before.
 	if state.err != "" {
-		ui.Text(c, state.err).TextColor(t.Danger)
+		ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
+			Background(t.Danger.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
+			ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
+			ui.Text(c, state.err).FontSize(12).TextColor(t.Danger)
+			ui.Spacer(c)
+			ui.Button(c, "重试").OnClick(s.load)
+		})
 	}
 
 	ui.GridView(c, &s.grid, len(state.items), storeCellWidth, storeCellHeight, func(i int) {
@@ -736,60 +764,99 @@ var cardPicture = box{W: 200, H: 133}
 // The store grid's cells: as wide as a picture, and tall enough for it, the name
 // and the line under it.
 const (
-	storeCellWidth  = 200
-	storeCellHeight = 254
+	storeCellWidth  = 208
+	storeCellHeight = 244
 )
 
 // card is one mod in the grid: its picture, its name, and enough about it to
 // tell it from the ones beside it. Clicking it opens it.
 func (s *store) card(c *ui.Context, mod gb.Submission, item int) {
 	t := c.Theme()
-	ui.Column(c).Fill().Gap(6).OnClick(func() { s.open(item) }).Children(func() {
-		ui.Row(c).WidthPercent(100).Height(float32(cardPicture.H)).Background(t.Surface).Radius(8).Clip().Children(func() {
-			// A picture that has not arrived yet is nothing at all: the card is
-			// drawn without it, and the window is redrawn when it comes.
-			if bitmap := s.app.thumbnails.get(s.app.cardPicture(mod.ThumbLarge, mod.Thumb, cardPicture), cardPicture, s.app.invalidate); bitmap != nil {
-				ui.Image(c, bitmap).Fit(ui.Cover).Fill().
-					ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
-			}
+	card := ui.Column(c).Fill().Clip().OnClick(func() { s.open(item) }).
+		Background(t.Surface).Border(1, t.Border).Radius(14)
+	hovered := card.Hovered()
+	if hovered {
+		card.Background(t.SurfaceHover).Border(1, t.Accent.Mix(t.Surface, 0.55)).
+			Shadow(0, 10, 24, 0, shadowColor(t))
+	} else {
+		card.Shadow(0, 1, 2, 0, shadowColor(t))
+	}
+	card.Transition(cardTransition)
+	if hovered {
+		card.AnimatePose(ui.Pose{Y: -2}, ui.Snappy)
+	} else {
+		card.AnimatePose(ui.Pose{}, ui.Snappy)
+	}
+	card.Children(func() {
+		ui.Row(c).WidthPercent(100).Height(float32(cardPicture.H)).
+			Background(t.Background).Clip().Justify(ui.Center).AlignItems(ui.Center).
+			Children(func() {
+				// A picture that has not arrived yet is a quiet placeholder
+				// tile: the card is drawn without it, and the window is redrawn
+				// when it comes.
+				if bitmap := s.app.thumbnails.get(s.app.cardPicture(mod.ThumbLarge, mod.Thumb, cardPicture), cardPicture, s.app.invalidate); bitmap != nil {
+					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
+						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
+				} else if mod.Thumb == "" {
+					ui.Icon(c, iconStore()).Size(24, 24).TextColor(t.Border)
+				}
+				if mod.NSFW {
+					ui.Box(c).Absolute().Top(8).Right(8).Children(func() {
+						chip(c, "NSFW", toneDanger, "成人内容标记")
+					})
+				}
+			})
+		ui.Column(c).FillWidth().Grow(1).Padding(10).Gap(3).Children(func() {
+			ui.Text(c, mod.Name).Bold().FontSize(14).MaxLines(1).Ellipsis("…")
+			ui.Text(c, summaryMeta(mod)).FontSize(11).TextColor(t.TextMuted).
+				MaxLines(1).Ellipsis("…")
+			ui.Spacer(c)
+			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				if mod.Likes > 0 {
+					chip(c, fmt.Sprintf("赞 %d", mod.Likes), toneMuted, "")
+				}
+				if mod.Category != "" {
+					category := mod.Category
+					if mod.Subcategory != "" {
+						category += " / " + mod.Subcategory
+					}
+					ui.Text(c, category).FontSize(11).TextColor(t.TextMuted).
+						MaxLines(1).Ellipsis("…")
+				}
+			})
 		})
-		ui.Text(c, mod.Name).Bold().MaxLines(1).Ellipsis("…")
-		ui.Text(c, summary(mod)).FontSize(12).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
 	})
 }
 
-// summary says what a mod is and how it has been received, in the terms the
-// catalogue gives: where it is filed, who made it, and how many people liked
-// it.
-func summary(mod gb.Submission) string {
-	var parts []string
-	if mod.Category != "" {
-		category := mod.Category
-		if mod.Subcategory != "" {
-			category += " / " + mod.Subcategory
-		}
-		parts = append(parts, category)
-	}
+// summaryMeta is the quiet line under a card's name: who made it.
+func summaryMeta(mod gb.Submission) string {
 	if mod.Author != "" {
-		parts = append(parts, mod.Author)
+		return mod.Author
 	}
-	if mod.Likes > 0 {
-		parts = append(parts, fmt.Sprintf("赞 %d", mod.Likes))
-	}
-	return strings.Join(parts, " · ")
+	return "未知作者"
 }
 
 // pager moves through the listing. The API's own count is shown rather than
 // paged by: it counts what the filters matched, not what it will hand over.
 func (s *store) pager(c *ui.Context, state shown) {
 	t := c.Theme()
-	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Button(c, "上一页").Disabled(s.page <= 1 || state.loading).OnClick(func() {
-			s.goTo(s.page - 1)
+	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Justify(ui.Center).
+		Padding(0, 0, 4, 0).Children(func() {
+		prev := ui.Button(c, "").
+			Label("上一页").
+			Disabled(s.page <= 1 || state.loading).
+			OnClick(func() { s.goTo(s.page - 1) })
+		prev.Children(func() {
+			ui.Icon(c, iconBack()).Size(14, 14).TextColor(t.TextMuted)
+			ui.Text(c, "上一页").SingleLine()
 		})
-		ui.Text(c, fmt.Sprintf("第 %d 页", s.page)).TextColor(t.TextMuted)
-		ui.Button(c, "下一页").Disabled(!state.more || state.loading).OnClick(func() {
-			s.goTo(s.page + 1)
+		chip(c, fmt.Sprintf("第 %d 页", s.page), toneMuted, "")
+		next := ui.Button(c, "").
+			Label("下一页").
+			Disabled(!state.more || state.loading).
+			OnClick(func() { s.goTo(s.page + 1) })
+		next.Children(func() {
+			ui.Text(c, "下一页").SingleLine()
 		})
 		if state.total > 0 {
 			ui.Text(c, fmt.Sprintf("共约 %d 个", state.total)).FontSize(12).TextColor(t.TextMuted)

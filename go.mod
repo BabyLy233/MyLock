@@ -6,7 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/bodgit/sevenzip v1.6.5
-	github.com/egoist/mygo v0.9.1
+	github.com/egoist/mygo v0.11.1
 	github.com/klauspost/compress v1.19.0
 	github.com/nwaples/rardecode/v2 v2.4.5
 	github.com/pierrec/lz4/v4 v4.1.27

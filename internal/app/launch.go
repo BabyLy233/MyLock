@@ -35,7 +35,7 @@ func (a *app) launchControls(c *ui.Context, s state) {
 		launchTip = "以原版方式启动：不加载任何模组（「启用模组」开着时才会加载）。"
 	}
 
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 		// Switch first and its caption after it, as the settings page's
 		// switches do: the caption is plain text beside the control.
 		ui.Switch(c, &enabled).
@@ -43,13 +43,17 @@ func (a *app) launchControls(c *ui.Context, s state) {
 			Tooltip("开：游戏加载模组。关：游戏不加载任何模组，从 Steam 启动也一样，直到再打开。").
 			Disabled(busy || s.modsSwitching).
 			OnChange(func() { a.setModsEnabled(enabled) })
-		ui.Text(c, "启用模组")
+		ui.Text(c, "启用模组").FontSize(13)
 		// The one thing the page is for, drawn as the primary action so it
 		// reads as such beside the switch.
-		ui.PrimaryButton(c, "启动游戏").
+		launch := ui.PrimaryButton(c, "").
+			Label("启动游戏").
 			Tooltip(launchTip).
 			Disabled(busy).
 			OnClick(func() { a.launch() })
+		launch.Children(func() {
+			actionIcon(c, iconPlay, "启动游戏")
+		})
 		if s.launching || s.modsSwitching {
 			ui.Spinner(c)
 		}

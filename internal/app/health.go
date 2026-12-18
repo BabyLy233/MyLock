@@ -1287,10 +1287,11 @@ func (a *app) reviewSection(c *ui.Context, review *pendingReview, draft map[stri
 	names map[string]string, busy, checking bool) {
 	t := c.Theme()
 	count := len(review.conflicts) + len(review.dataConflicts)
-	ui.Column(c).FillWidth().Gap(6).Padding(8).Background(t.Background).Radius(6).Children(func() {
+	ui.Column(c).FillWidth().Gap(8).Padding(12).Background(t.Background).
+		Border(1, t.Border).Radius(10).Children(func() {
 		ui.Text(c, fmt.Sprintf("%d 处冲突需要选择", count)).FontSize(13).Bold()
 		ui.Text(c, "多个模组改写了同一词条或数据项。选用其中一个后，兼容包才会写入；选择会被记住，文件不变时不再询问。").
-			FontSize(11).TextColor(t.TextMuted)
+			FontSize(12).TextColor(t.TextMuted)
 		height := float32(count*64 + 4)
 		if height > 300 {
 			height = 300
@@ -1365,8 +1366,9 @@ func (a *app) compatibilityDialog(c *ui.Context) {
 
 	open := true
 	ui.Modal(c, &open, func() {
-		ui.Column(c).Width(620).Gap(10).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		dialogPanel(c, 680, func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconShield()).Size(18, 18).TextColor(t.Accent)
 				ui.Text(c, "兼容性").FontSize(18).Bold()
 				ui.Spacer(c)
 				if h.checking {
@@ -1429,8 +1431,8 @@ func (a *app) compatibilityDialog(c *ui.Context) {
 							health := h.byID[mod.ID]
 							line, tone := healthLine(health)
 							name := modName(mod.ID, infos[mod.ID])
-							ui.Row(c).FillWidth().Padding(8).Gap(10).AlignItems(ui.Center).
-								Background(t.Background).Radius(6).Children(func() {
+							ui.Row(c).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
+								Background(t.Background).Border(1, t.Border).Radius(10).Children(func() {
 								ui.Column(c).Grow(1).Gap(3).Children(func() {
 									ui.Text(c, name).FontSize(14).Bold().MaxLines(1).Ellipsis("…")
 									ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone))
@@ -1499,16 +1501,22 @@ func (a *app) compatibilityDialog(c *ui.Context) {
 func (a *app) healthSection(c *ui.Context, s state) {
 	t := c.Theme()
 	h := a.healthState()
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, "兼容性检查").FontSize(16).Bold()
+	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, iconShield()).Size(15, 15).TextColor(t.TextMuted)
+			ui.Text(c, "兼容性检查").FontSize(15).Bold()
+		})
 		ui.Text(c, "检查已安装模组与当前游戏文件的差异。修复写进独立的兼容包，原模组文件不变。").
 			FontSize(12).TextColor(t.TextMuted)
 		switch {
 		case h.checkedAt.IsZero():
 			ui.Text(c, "还没有检查过。").FontSize(12).TextColor(t.TextMuted)
 		case h.checking:
-			ui.Text(c, fmt.Sprintf("正在检查 %d/%d 个模组…", h.checked, h.total)).
-				FontSize(12).TextColor(t.TextMuted)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c)
+				ui.Text(c, fmt.Sprintf("正在检查 %d/%d 个模组…", h.checked, h.total)).
+					FontSize(12).TextColor(t.TextMuted)
+			})
 		default:
 			ui.Text(c, "上次检查："+h.checkedAt.Local().Format("2006-01-02 15:04")).
 				FontSize(12).TextColor(t.TextMuted)
@@ -1516,7 +1524,7 @@ func (a *app) healthSection(c *ui.Context, s state) {
 		if h.err != "" {
 			ui.Text(c, h.err).FontSize(12).TextColor(t.Danger)
 		}
-		ui.Row(c).Gap(8).Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Button(c, "检查兼容性").
 				Disabled(s.install == nil || h.checking || h.busy).
 				OnClick(func() { a.checkHealth(true) })
