@@ -32,7 +32,7 @@ HOST := $(shell go env GOOS)/$(shell go env GOARCH)
 
 .DEFAULT_GOAL := all
 
-.PHONY: all build web run dev test vet fmt tidy doctor check clean help
+.PHONY: all build web run dev test vet fmt tidy doctor check clean help website-install website-dev website-build website-preview website-check
 
 ## all: 编译全部平台（默认目标）
 all:
@@ -53,6 +53,26 @@ run:
 ## dev: 开发模式，带热重载
 dev:
 	$(MYGO) dev
+
+## website-install: 安装站点依赖
+website-install:
+	cd website && pnpm install
+
+## website-dev: 启动站点开发服务器（http://localhost:4321）
+website-dev:
+	cd website && pnpm dev
+
+## website-build: 构建站点静态文件到 website/dist/
+website-build:
+	cd website && pnpm build
+
+## website-preview: 预览站点构建结果
+website-preview:
+	cd website && pnpm preview
+
+## website-check: 站点类型检查（Astro / TypeScript）
+website-check:
+	cd website && pnpm check
 
 ## test: 跑测试
 test:

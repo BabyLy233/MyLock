@@ -8,6 +8,7 @@
 #   mise run build    只编当前平台
 #   mise run all      编译全部平台
 #   mise run check    vet 加测试
+#   mise run website-dev  启动站点开发服务器
 #
 # Windows 上 mise 默认用 cmd 执行任务，命令里不要写 POSIX 语法；
 # 确实需要不同的写法时用 run_windows（只有 clean 需要）。
@@ -36,6 +37,32 @@ run = "go run ."
 [tasks.dev]
 description = "开发模式，带热重载"
 run = "go tool mygo dev"
+
+# 站点在 website/ 下，需要 Node 和 pnpm（版本要求见 website/README.md）。
+[tasks.website-install]
+description = "安装站点依赖"
+dir = "website"
+run = "pnpm install"
+
+[tasks.website-dev]
+description = "启动站点开发服务器，默认 http://localhost:4321"
+dir = "website"
+run = "pnpm dev"
+
+[tasks.website-build]
+description = "构建站点静态文件到 website/dist/"
+dir = "website"
+run = "pnpm build"
+
+[tasks.website-preview]
+description = "预览站点构建结果"
+dir = "website"
+run = "pnpm preview"
+
+[tasks.website-check]
+description = "站点类型检查（Astro / TypeScript）"
+dir = "website"
+run = "pnpm check"
 
 [tasks.test]
 description = "跑测试"
