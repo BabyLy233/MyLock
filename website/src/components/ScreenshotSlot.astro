@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Icon from './Icon.astro';
 import WheelMark from './WheelMark.astro';
-import { siteRootPath } from '../data/site';
+import { siteRootPath, withBase } from '../data/site';
 
 interface Props {
   src: string;
@@ -33,7 +33,7 @@ const hasImage = existsSync(resolve(siteRootPath, 'public', src.replace(/^\//, '
     hasImage ? (
       <img
         class="shot__img"
-        src={src}
+        src={withBase(src)}
         alt={alt}
         width="1600"
         height="1000"

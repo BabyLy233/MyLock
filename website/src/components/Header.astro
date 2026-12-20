@@ -1,6 +1,6 @@
 ---
 import Icon from './Icon.astro';
-import { repoUrl, version } from '../data/site';
+import { repoUrl, version, withBase } from '../data/site';
 
 const links = [
   { href: '#features', label: '功能' },
@@ -12,7 +12,7 @@ const links = [
 <header class="site-header">
   <div class="container site-header__inner">
     <a class="brand" href="#top" aria-label="MyLock 首页">
-      <img class="brand__icon" src="/app-icon.webp" alt="" width="38" height="38" />
+      <img class="brand__icon" src={withBase('/app-icon.webp')} alt="" width="38" height="38" />
       <span class="brand__name">MyLock</span>
       <span class="brand__meta">v{version}</span>
     </a>

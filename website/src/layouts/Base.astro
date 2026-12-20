@@ -3,7 +3,7 @@ import '@fontsource-variable/oswald';
 import '@fontsource-variable/instrument-sans';
 import '@fontsource-variable/jetbrains-mono';
 import '../styles/global.css';
-import { version } from '../data/site';
+import { version, withBase } from '../data/site';
 
 interface Props {
   title: string;
@@ -35,8 +35,8 @@ const { title, description } = Astro.props;
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3eee3" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0f0f" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/app-icon.png" />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <link rel="apple-touch-icon" href={withBase('/app-icon.png')} />
   </head>
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>

@@ -1,6 +1,6 @@
 # MyLock 项目站点
 
-MyLock 的介绍与下载站点，用 [Astro](https://astro.build) 生成的纯静态页面，依赖用 pnpm 管理。目前不包含 CI 发布流程。
+MyLock 的介绍与下载站点，用 [Astro](https://astro.build) 生成的纯静态页面，依赖用 pnpm 管理。由 `.github/workflows/pages.yml` 自动部署到 GitHub Pages：https://BabyLy233.github.io/MyLock/
 
 ## 开发
 
@@ -45,4 +45,8 @@ PNG、WebP 都可以，保持相同文件名和路径即可；用 WebP 时把 `p
 
 ## 部署
 
-`pnpm build` 输出到 `dist/`，是纯静态文件，可以直接放到 GitHub Pages、Cloudflare Pages 或任意静态托管。站点没有运行时依赖 GitHub API；下载链接都指向 `releases/latest/download/`。
+`pnpm build` 输出到 `dist/`，是纯静态文件。推送到 `main` 且改动涉及 `website/`、`mygo.json` 或 `CHANGELOG.md` 时，`.github/workflows/pages.yml` 会重新构建并发布到 GitHub Pages 的 `/MyLock/` 子路径；也可以手动运行该 workflow。仓库设置里的 Pages Source 需要选 GitHub Actions。
+
+因为站点挂在 `/MyLock/` 子路径下，`public/` 里的静态资源（应用图标、favicon、截图）都要用 `src/data/site.ts` 的 `withBase()` 拼接路径；Astro 只会自动给 `_astro/` 打包资源加 `base`。项目改名或改用自定义域名时，同步修改 `astro.config.mjs` 的 `site` 和 `base`。
+
+站点没有运行时依赖 GitHub API；下载链接都指向 `releases/latest/download/`。

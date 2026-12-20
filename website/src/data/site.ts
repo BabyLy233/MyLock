@@ -46,6 +46,15 @@ export function downloadUrl(asset: string): string {
   return `${latestReleaseUrl}/download/${asset}`;
 }
 
+/**
+ * 给 public/ 下的静态资源路径加上站点 base。
+ * GitHub Pages 项目站点挂在 /MyLock/ 下，这些绝对路径不会被 Astro 自动加前缀。
+ */
+export function withBase(path: string): string {
+  const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+  return `${base}/${path.replace(/^\/+/, '')}`;
+}
+
 export interface ChangelogEntry {
   version: string;
   bullets: string[];

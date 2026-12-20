@@ -8,6 +8,7 @@ import {
   releasesUrl,
   repoUrl,
   version,
+  withBase,
 } from '../data/site';
 ---
 
@@ -22,7 +23,7 @@ import {
     <div class="site-footer__grid">
       <div class="site-footer__brand">
         <a class="brand" href="#top" aria-label="MyLock 首页">
-          <img class="brand__icon" src="/app-icon.webp" alt="" width="40" height="40" />
+          <img class="brand__icon" src={withBase('/app-icon.webp')} alt="" width="40" height="40" />
           <span class="brand__name">MyLock</span>
         </a>
         <p>
