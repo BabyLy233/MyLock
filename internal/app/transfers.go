@@ -720,8 +720,7 @@ func (a *app) transfersWindow() {
 }
 
 func (a *app) transfersWindowBody() {
-	a.paint()
-
+	a.syncWindowTheme(ui.Current())
 	views := a.transfers.snapshot()
 
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(14)).Children(func() {

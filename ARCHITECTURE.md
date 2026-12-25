@@ -71,8 +71,9 @@ proxy    ──> about
 3. 读取设置（`config.Path` / `config.Load`），必要时从改名前的目录迁移。
 4. 打开图片磁盘缓存（`imagecache.Path` / `imagecache.Open`，预算 128 MiB）。
    没有缓存目录时只用内存缓存。
-5. 在窗口出现前确定外观（浅色 / 深色 / 跟随系统），保证第一帧就是用户选的
-   主题。
+5. 在窗口出现前把外观（浅色 / 深色 / 跟随系统）交给 `mygo.Theme.SetSource`，
+   并建立 `Theme.OnUpdated` 监听；窗口内容用 `ui.Context.SetThemes` 挂上
+   自定义的浅色 / 深色调色板，跟随系统切换由 Mygo 处理。
 6. `mygo.App.WhenReady` 创建窗口，把 `ui.View(a.view)` 设为内容。
 7. `a.start` 读取配置档与库文件，然后在后台定位游戏并读取当前配置档。
 8. 启动 `watchGame` 协程，每 2 秒看一次游戏是否在运行。

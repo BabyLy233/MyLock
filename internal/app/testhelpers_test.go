@@ -1,6 +1,7 @@
 package app
 
 import (
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -682,4 +683,36 @@ func newTestUI(a *app, w, h float32) *testUI {
 
 func newTestUIView(view func(), w, h float32) *testUI {
 	return &testUI{Tester: ui.NewTester(view, w, h)}
+}
+
+// The window follows the system appearance in 跟随系统 mode and keeps the
+// chosen one in light/dark mode.
+func TestThemeFollowsSystemAndSelection(t *testing.T) {
+	a := newApp()
+	tt := newTestUI(a, 1280, 800)
+	pixel := func() color.RGBA { return tt.Image().RGBAAt(4, 4) }
+
+	dark := color.RGBA{0x13, 0x1a, 0x24, 0xff}
+	light := color.RGBA{0xff, 0xff, 0xff, 0xff}
+	tt.SetDark(true)
+	if got := pixel(); got != dark {
+		t.Errorf("system dark: background %v, want dark surface", got)
+	}
+	tt.SetDark(false)
+	if got := pixel(); got != light {
+		t.Errorf("system light: background %v, want light surface", got)
+	}
+
+	a.theme = mygo.ThemeDark
+	a.invalidate()
+	tt.Frame()
+	if got := pixel(); got != dark {
+		t.Errorf("chosen dark: background %v, want dark surface", got)
+	}
+	a.theme = mygo.ThemeLight
+	a.invalidate()
+	tt.Frame()
+	if got := pixel(); got != light {
+		t.Errorf("chosen light: background %v, want light surface", got)
+	}
 }

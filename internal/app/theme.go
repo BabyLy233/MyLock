@@ -78,3 +78,8 @@ func modalShadowColor(t *ui.Theme) s.Color {
 	}
 	return s.RGBA(15, 23, 42, 0.18)
 }
+
+var (
+	appLightTheme = lightTheme()
+	appDarkTheme  = darkTheme()
+)
