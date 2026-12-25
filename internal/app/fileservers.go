@@ -259,10 +259,12 @@ func (a *app) fileserverSection(s state) {
 				// A grid of cards rather than a row each: there can be more
 				// than twenty, and a card carries the same naming and numbers
 				// in a third of the height.
-				ui.Box().Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8)).Children(func() {
-					for _, server := range s.fileservers {
-						a.fileserverCard(preference, server, s.fileserverLatency)
-					}
+				ui.ScrollView().Style(style.Width(style.Fill), style.Grow(0), style.MaxHeight(320)).Children(func() {
+					ui.Box().Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8)).Children(func() {
+						for _, server := range s.fileservers {
+							a.fileserverCard(preference, server, s.fileserverLatency)
+						}
+					})
 				})
 			}
 		}).Label("下载路由")

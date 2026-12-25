@@ -2246,10 +2246,10 @@ func (a *app) settingsPage() {
 							a.pathSection(s)
 							a.themeSection(s)
 							a.proxySection()
+							a.skinsSection(s)
 						})
 						ui.Column().Style(style.Grow(1), style.Gap(14)).Children(func() {
 							a.fileserverSection(s)
-							a.skinsSection(s)
 							a.appUpdateSection()
 							a.cacheSection(s)
 							a.healthSection(s)
