@@ -4,8 +4,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/download"
 	"github.com/BabyLy233/mylock/internal/gb"
 )
@@ -19,7 +17,7 @@ func TestAFailedDownloadStaysInTheSidebarUntilCleared(t *testing.T) {
 	task.finish(errors.New("文件服务器没有响应"))
 
 	a.router.Push("/mods")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	for _, want := range []string{"下载失败 · 1", "失败：文件服务器没有响应"} {
 		if !tt.HasText(want) {
 			t.Errorf("the sidebar does not show the failed download with %q: %q",
@@ -28,7 +26,7 @@ func TestAFailedDownloadStaysInTheSidebarUntilCleared(t *testing.T) {
 	}
 
 	a.transfers.clearFinished()
-	tt = ui.NewTester(a.view, 1280, 800)
+	tt = newTestUI(a, 1280, 800)
 	if tt.HasText("文件服务器没有响应") {
 		t.Errorf("the sidebar still shows a failure that was cleared: %q", tt.Texts())
 	}
@@ -46,7 +44,7 @@ func TestTransferWindowShowsEveryFileAndControls(t *testing.T) {
 	task.beginFile(0)
 	task.report(0, 0, download.Progress{Done: 1 << 20, Total: 2 << 20})
 
-	tt := ui.NewTester(a.transfersWindow, 640, 620)
+	tt := newTestUIView(a.transfersWindow, 640, 620)
 	for _, want := range []string{
 		"下载管理", "安装 Bikinidicta",
 		"part-one.zip", "part-two.zip",

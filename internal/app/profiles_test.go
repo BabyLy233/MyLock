@@ -423,7 +423,7 @@ func TestTheManagerCreatesAProfile(t *testing.T) {
 	a, install, def, _ := profileApp(t)
 	tt := show(t, a, install, def)
 
-	chooseMenu(t, &tt, "更多模组操作", "配置档管理")
+	chooseMenu(t, tt, "更多模组操作", "配置档管理")
 	tt.Frame()
 	if err := tt.Click("新建配置档"); err != nil {
 		t.Fatal(err)
@@ -433,6 +433,7 @@ func TestTheManagerCreatesAProfile(t *testing.T) {
 		t.Fatalf("the new-profile dialog did not show: %q", tt.Texts())
 	}
 	a.newProfileName = "测试服"
+	a.invalidate()
 	tt.Frame()
 	if err := tt.Click("创建"); err != nil {
 		t.Fatal(err)

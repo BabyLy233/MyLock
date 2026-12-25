@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/gb"
 )
@@ -30,7 +28,7 @@ func TestTheStatusBarRanksAnErrorAboveAnUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.install, a.mods = install, mods
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	tt.Frame()
 
 	if !tt.HasText("有 1 个模组可以更新") {
@@ -39,6 +37,7 @@ func TestTheStatusBarRanksAnErrorAboveAnUpdate(t *testing.T) {
 	a.mu.Lock()
 	a.launchErr = "Steam 没有回应"
 	a.mu.Unlock()
+	a.invalidate()
 	tt.Frame()
 
 	if !tt.HasText("Steam 没有回应") {

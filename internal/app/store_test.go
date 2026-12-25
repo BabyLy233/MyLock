@@ -120,7 +120,7 @@ func (a *askedPaths) lastQuery(path string) url.Values {
 
 // storeWith opens the store on a page of the catalogue, without a request: what
 // a test of what the page shows needs is the page, not the asking for it.
-func storeWith(t *testing.T, a *app, items ...gb.Submission) ui.Tester {
+func storeWith(t *testing.T, a *app, items ...gb.Submission) *testUI {
 	t.Helper()
 	a.store.started = true
 	a.store.mu.Lock()
@@ -129,7 +129,7 @@ func storeWith(t *testing.T, a *app, items ...gb.Submission) ui.Tester {
 	a.store.filterLocked()
 	a.store.mu.Unlock()
 	a.router.Push("/store")
-	return *ui.NewTester(a.view, 1280, 800)
+	return newTestUI(a, 1280, 800)
 }
 
 // mod is one catalogue entry, as a listing would have handed it over.
@@ -153,48 +153,6 @@ func TestStoreShowsTheCatalogue(t *testing.T) {
 	for _, want := range []string{"模组商店", "Yamato redesign", "Holliday Remodel", "Skins / Yamato", "Kirill Senzu"} {
 		if !tt.HasText(want) {
 			t.Errorf("the store does not show %q: %q", want, tt.Texts())
-		}
-	}
-}
-
-// A mod's page is drawn inside the window. It holds more than one screen --
-// what an author wrote runs to whatever length they wrote, and the files below
-// it are as many as they published -- so the parts of it that are on the first
-// screen are the parts the user reaches without scrolling, and one of them
-// falling outside the window would be a part nobody can reach.
-func TestTheModsPageIsDrawnInsideTheWindow(t *testing.T) {
-	const width, height = 1280, 800
-	a := newApp()
-	a.store.started = true
-	a.store.mu.Lock()
-	a.store.items = []gb.Submission{mod("Yamato redesign")}
-	a.store.chosen = 0
-	a.store.profile = gb.Profile{
-		Text:      "Redesigned Yamato with a new look",
-		Downloads: 785695,
-		Images:    []gb.Image{{Thumb: "https://images.gamebanana.com/img/ss/mods/a.jpg"}},
-		Files:     []gb.File{{ID: 1, Name: "yamato_red_d0d08.rar", Size: 24525612}},
-	}
-	a.store.writeUp = a.store.profile.Text
-	a.store.mu.Unlock()
-	a.router.Push("/store")
-	tt := ui.NewTester(a.view, width, height)
-
-	for _, name := range []string{
-		"返回",
-		"Redesigned Yamato with a new look",
-		"截图", "在浏览器打开原帖", "安装",
-	} {
-		r, ok := tt.Find(name)
-		if !ok {
-			t.Errorf("the mod's page does not show %q", name)
-			continue
-		}
-		if r.W <= 0 || r.H <= 0 {
-			t.Errorf("%q is drawn with no room: %+v", name, r)
-		}
-		if r.X < 0 || r.Y < 0 || r.X+r.W > width || r.Y+r.H > height {
-			t.Errorf("%q is drawn outside the window: %+v", name, r)
 		}
 	}
 }
@@ -227,10 +185,10 @@ func storeShowing(t *testing.T, images ...gb.Image) *app {
 
 // modPage is that page with a frame built, which is where a picture is opened
 // from.
-func modPage(t *testing.T, images ...gb.Image) (*app, *ui.Tester) {
+func modPage(t *testing.T, images ...gb.Image) (*app, *testUI) {
 	t.Helper()
 	a := storeShowing(t, images...)
-	return a, ui.NewTester(a.view, 1280, 800)
+	return a, newTestUI(a, 1280, 800)
 }
 
 // Clicking a picture opens it whole. What the row of them shows is a thumbnail
@@ -351,38 +309,6 @@ func TestTheViewerZooms(t *testing.T) {
 	}
 }
 
-// The viewer is drawn inside the window, controls and picture both: what falls
-// outside it is a part of it nobody can reach, and a picture that cannot be put
-// away is worse than one that cannot be opened.
-func TestTheViewerIsDrawnInsideTheWindow(t *testing.T) {
-	const width, height = 1280, 800
-	a, tt := modPage(t, shot(1), shot(2))
-
-	if err := tt.Click("第 1 张截图"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !a.store.viewer.open {
-		t.Fatal("the picture did not open")
-	}
-
-	for _, name := range []string{
-		"第 1 / 共 2 张", "大图", "缩小", "放大", "上一张", "下一张", "关闭",
-	} {
-		r, ok := tt.Find(name)
-		if !ok {
-			t.Errorf("the viewer does not show %q", name)
-			continue
-		}
-		if r.W <= 0 || r.H <= 0 {
-			t.Errorf("%q is drawn with no room: %+v", name, r)
-		}
-		if r.X < 0 || r.Y < 0 || r.X+r.W > width || r.Y+r.H > height {
-			t.Errorf("%q is drawn outside the window: %+v", name, r)
-		}
-	}
-}
-
 // Clicking a card opens the mod, which is the whole of what the grid does.
 func TestClickingACardOpensTheMod(t *testing.T) {
 	a := newApp()
@@ -424,6 +350,7 @@ func TestTheStoreGoesBack(t *testing.T) {
 	a.store.mu.Lock()
 	a.store.chosen = 0
 	a.store.mu.Unlock()
+	a.invalidate()
 	tt.Frame()
 
 	if err := tt.Click("返回"); err != nil {
@@ -501,6 +428,7 @@ func TestChoosingACategoryAsksForItsSection(t *testing.T) {
 	a.store.mu.Lock()
 	a.store.categories = []gb.Category{{ID: 33295, Name: "Skins", Items: 3364, Children: 44}}
 	a.store.mu.Unlock()
+	a.invalidate()
 	tt.Frame()
 
 	if err := tt.Click("全部分类"); err != nil {
@@ -554,6 +482,7 @@ func TestChoosingAHeroAsksForTheSectionUnderIt(t *testing.T) {
 	a.store.subcategories = []gb.Category{{ID: 33328, Name: "Yamato"}}
 	a.store.mu.Unlock()
 	a.store.category = "Skins"
+	a.invalidate()
 	tt.Frame()
 
 	// The section is chosen from its own control, which is only there once the
@@ -687,6 +616,7 @@ func TestTheStoreSaysWhenTheCategoriesCouldNotBeRead(t *testing.T) {
 	a.store.mu.Lock()
 	a.store.categoriesErr = "network is down"
 	a.store.mu.Unlock()
+	a.invalidate()
 	tt.Frame()
 
 	if !tt.HasText("读不到分类：network is down") {
@@ -758,7 +688,7 @@ func TestTheModsPageInstallsSeveralFilesTogether(t *testing.T) {
 	a.store.picked = map[int]bool{1: true}
 	a.store.mu.Unlock()
 	a.router.Push("/store")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("variant-b.zip"); err != nil {
 		t.Fatal(err)

@@ -63,7 +63,7 @@ func TestModsPageShowsTheModsAsAGrid(t *testing.T) {
 	settingsPath(t, a)
 	tt := show(t, a, install, profile)
 
-	chooseMenu(t, &tt, "视图设置", "网格")
+	chooseMenu(t, tt, "视图设置", "网格")
 
 	if got := a.state().modsLayout; got != modsLayoutGrid {
 		t.Fatalf("the layout is %q after choosing 网格, want %q", got, modsLayoutGrid)

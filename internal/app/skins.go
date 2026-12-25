@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -31,11 +32,9 @@ const (
 // hero owns on the right. Only the main thread touches it.
 type skinsPage struct {
 	app *app
-	// query narrows the hero list, selected is the hero whose skins are shown,
-	// and grid keeps the grid's place across rebuilds.
+	// query narrows the hero list, selected is the hero whose skins are shown.
 	query    string
 	selected string
-	grid     ui.GridState
 	// deleteAsk is the mod whose deletion is being confirmed, empty when the
 	// dialog is closed.
 	deleteAsk string
@@ -70,9 +69,10 @@ type heroRow struct {
 }
 
 // view draws the page.
-func (s *skinsPage) view(c *ui.Context) {
+func (s *skinsPage) view() {
+	c := ui.Current()
 	a := s.app
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	// Read as soon as the page opens, so that the hero list is the catalogue's
 	// rather than the built-in roster by the time it is looked at. The portraits
 	// come from the game's asset API, and a read that fails leaves the initials
@@ -80,7 +80,7 @@ func (s *skinsPage) view(c *ui.Context) {
 	a.loadHeroNames(false)
 	a.loadHeroArts(false)
 
-	s.deleteDialog(c)
+	s.deleteDialog()
 
 	mods := a.installed()
 	infos := a.modInfos()
@@ -89,53 +89,51 @@ func (s *skinsPage) view(c *ui.Context) {
 	rows := heroRowsFor(catalog.names, s.skinEntries(mods.list, infos), a.allowMultipleSkinsNow())
 	rows = filterHeroRows(rows, s.query)
 
-	ui.Column(c).Fill().Padding(24, 24, 18, 24).Gap(14).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "角色皮肤").FontSize(24).Bold()
-				ui.Text(c, "按角色查看已安装的皮肤，一键穿上或脱下。").
-					FontSize(12).TextColor(t.TextMuted)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24, 24, 18, 24), style.Gap(14)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Text("角色皮肤").Style(style.FontSize(24), style.FontWeight(style.Bold))
+				ui.Text("按角色查看已安装的皮肤，一键穿上或脱下。").
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
-			ui.Spacer(c)
-			ui.TextInput(c, &s.query).
-				Width(260).
-				Placeholder("搜索角色…")
+			ui.Spacer()
+			ui.TextInput(bindValue(a, &s.query, true)).
+				Placeholder("搜索角色…").Style(style.Width(260))
+
 		})
 		if catalog.err != "" {
-			ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
-				Background(t.Danger.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
-				ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
-				ui.Text(c, "读不到角色列表，用的是内置名单："+catalog.err).
-					FontSize(12).TextColor(t.Danger).Grow(1)
-				ui.Button(c, "重试").OnClick(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Background(t.Danger.Mix(t.Surface, 0.9)), style.Radius(10)).Children(func() {
+				ui.Icon(iconAlert()).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Danger))
+				ui.Text("读不到角色列表，用的是内置名单："+catalog.err).
+					Style(style.FontSize(12), style.TextColor(style.Palette.Danger), style.Grow(1))
+				ui.Button("重试").OnClick(func() {
 					a.loadHeroNames(true)
 					a.loadHeroArts(true)
 				})
 			})
 		}
-		// A switch in flight must not take the page down with it: the list stays
-		// up, with its actions held back until the disk has been read again.
-		// Only the very first read, when there is nothing to show yet, replaces
-		// the page.
 		switch {
 		case a.state().install == nil:
-			emptyState(c, iconSettings, "还没有找到游戏目录",
+			emptyState(iconSettings, "还没有找到游戏目录",
 				"先到设置里指定包含 game/citadel 的目录，再回来管理角色皮肤。", func() {
-					ui.PrimaryButton(c, "前往设置").OnClick(func() { a.router.Push("/settings") })
+					ui.PrimaryButton("前往设置").OnClick(func() {
+						a.router.Push("/settings")
+						a.invalidate()
+					})
 				})
 			return
 		case mods.reading && len(mods.list) == 0:
-			ui.Row(c).Grow(1).Center().Gap(8).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "正在读取模组…").TextColor(t.TextMuted)
+			ui.Row().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在读取模组…").Style(style.TextColor(style.Palette.TextMuted))
 			})
 			return
 		case mods.err != "":
-			compactEmpty(c, iconAlert, "读不到这个配置档的模组清单。", mods.err)
+			compactEmpty(iconAlert, "读不到这个配置档的模组清单。", mods.err)
 			return
 		}
 		if len(rows) == 0 {
-			emptyState(c, iconSearch, "没有匹配的角色。",
+			emptyState(iconSearch, "没有匹配的角色。",
 				"换个关键词，或者清空搜索框看看全部角色。", nil)
 			return
 		}
@@ -145,9 +143,9 @@ func (s *skinsPage) view(c *ui.Context) {
 			s.selected = rows[0].hero
 		}
 
-		ui.Row(c).Fill().Grow(1).Gap(18).AlignItems(ui.Stretch).Children(func() {
-			s.heroList(c, rows, arts)
-			s.heroSkins(c, rows, mods.reading)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Grow(1), style.Gap(18), style.Align(style.Stretch)).Children(func() {
+			s.heroList(rows, arts)
+			s.heroSkins(rows, mods.reading)
 		})
 	})
 }
@@ -155,45 +153,46 @@ func (s *skinsPage) view(c *ui.Context) {
 // heroList is the left column: every hero the catalogue lists, the ones with
 // skins first, and a search box over them. Each row shows the hero's portrait
 // when the assets have one, and its initials when they do not.
-func (s *skinsPage) heroList(c *ui.Context, rows []heroRow, arts map[string]string) {
-	t := c.Theme()
-	panel(c, t).Width(268).Shrink(0).Padding(8).Children(func() {
-		ui.Scroll(c).FillWidth().Grow(1).Gap(2).Children(func() {
+func (s *skinsPage) heroList(rows []heroRow, arts map[string]string) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	panel(t).Style(style.Width(268), style.NoShrink(true), style.Padding(8)).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.Gap(2)).Children(func() {
 			for _, row := range rows {
 				row := row
 				selected := row.hero == s.selected
-				item := ui.Row(c).FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center).
-					Radius(10).Background(ui.Transparent).
-					OnClick(func() { s.selected = row.hero })
-				switch {
-				case selected:
-					item.Background(accentSoft(t))
-				case item.Hovered():
-					item.Background(t.SurfaceHover)
+				itemStyle := []style.Attr{
+					style.Width(style.Fill), style.Padding(8, 10), style.Gap(10),
+					style.Align(style.Center), style.Radius(10),
+					style.Background(style.Transparent),
+					style.Hover(style.Background(style.Palette.SurfaceHover)),
+					quickTransition,
 				}
-				item.Transition(quickTransition)
-				item.Children(func() {
+				if selected {
+					itemStyle = append(itemStyle, style.Background(accentSoft(t)))
+				}
+				ui.Row().Style(itemStyle...).OnClick(func() {
+					s.selected = row.hero
+					s.app.invalidate()
+				}).Children(func() {
 					portrait := s.app.thumbnails.get(
 						heroPortrait(arts, row.hero), heroPicture, s.app.invalidate)
-					avatar := ui.Avatar(c, row.label, portrait).Shrink(0)
+					avatar := ui.Avatar(row.label, portrait).Style(style.NoShrink(true))
 					if len(row.skins) == 0 {
 						// The same cue the Tauri app gives: a hero with no
 						// skins is dimmed, so the ones with skins stand out.
-						avatar.Opacity(0.5)
+						avatar.Style(style.Opacity(0.5))
 					}
-					ui.Column(c).Grow(1).Gap(1).Children(func() {
-						color := t.Text
+					ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
+						color := style.Palette.Text
 						if selected {
-							color = t.Accent
+							color = style.Palette.Accent
 						}
-						ui.Text(c, row.label).Bold().FontSize(13).TextColor(color).
-							MaxLines(1).Ellipsis("…")
-						ui.Text(c, rowStatus(row)).FontSize(11).
-							TextColor(rowTextColor(t, row)).
-							MaxLines(2).Ellipsis("…")
+						ui.Text(row.label).Style(style.FontWeight(style.Bold), style.FontSize(13), style.TextColor(color), style.MaxLines(1), style.Ellipsis("…"))
+						ui.Text(rowStatus(row)).Style(style.FontSize(11), style.TextColor(rowTextColor(t, row)), style.MaxLines(2), style.Ellipsis("…"))
 					})
 					if len(row.skins) > 0 {
-						chip(c, fmt.Sprintf("%d", len(row.skins)), toneMuted,
+						chip(fmt.Sprintf("%d", len(row.skins)), toneMuted,
 							fmt.Sprintf("已安装 %d 套皮肤", len(row.skins)))
 					}
 				})
@@ -223,7 +222,7 @@ func rowStatus(row heroRow) string {
 
 // rowTextColor is the color the status line is drawn in: a conflict is the one
 // thing a user has to act on.
-func rowTextColor(t *ui.Theme, row heroRow) ui.Color {
+func rowTextColor(t *ui.Theme, row heroRow) style.Color {
 	if row.conflict {
 		return t.Danger
 	}
@@ -232,8 +231,9 @@ func rowTextColor(t *ui.Theme, row heroRow) ui.Color {
 
 // heroSkins is the right side: what the chosen hero owns, and the way to the
 // store for more.
-func (s *skinsPage) heroSkins(c *ui.Context, rows []heroRow, reading bool) {
-	t := c.Theme()
+func (s *skinsPage) heroSkins(rows []heroRow, reading bool) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	var chosen heroRow
 	for _, candidate := range rows {
 		if candidate.hero == s.selected {
@@ -242,40 +242,39 @@ func (s *skinsPage) heroSkins(c *ui.Context, rows []heroRow, reading bool) {
 		}
 	}
 
-	ui.Column(c).Grow(1).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, chosen.label).FontSize(20).Bold()
-			chip(c, fmt.Sprintf("%d 个皮肤", len(chosen.skins)), toneMuted, "")
-			ui.Spacer(c)
+	ui.Column().Style(style.Grow(1), style.Gap(12)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Text(chosen.label).Style(style.FontSize(20), style.FontWeight(style.Bold))
+			chip(fmt.Sprintf("%d 个皮肤", len(chosen.skins)), toneMuted, "")
+			ui.Spacer()
 			if chosen.hero != "" {
-				browse := ui.Button(c, "").Label("浏览更多皮肤").
+				browse := ui.Button("").Label("浏览更多皮肤").
 					OnClick(func() { s.browse(chosen.hero) })
-				browse.Children(func() { actionIcon(c, iconStore, "浏览更多皮肤") })
+				browse.Children(func() { actionIcon(iconStore, "浏览更多皮肤") })
 			}
 		})
 		if chosen.conflict {
-			ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
-				Background(t.Danger.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
-				ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
-				ui.Text(c, "这个角色同时启用了多套皮肤。关掉它们，或者到设置里允许同穿多套。").
-					FontSize(12).TextColor(t.Danger)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Background(t.Danger.Mix(t.Surface, 0.9)), style.Radius(10)).Children(func() {
+				ui.Icon(iconAlert()).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Danger))
+				ui.Text("这个角色同时启用了多套皮肤。关掉它们，或者到设置里允许同穿多套。").
+					Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 			})
 		}
 		if s.app.state().gameRunning {
-			ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
-				Background(t.Warning.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
-				ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Warning)
-				ui.Text(c, "游戏正在运行，先退出游戏再换皮肤。").
-					FontSize(12).TextColor(t.Warning)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Background(t.Warning.Mix(t.Surface, 0.9)), style.Radius(10)).Children(func() {
+				ui.Icon(iconAlert()).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Warning))
+				ui.Text("游戏正在运行，先退出游戏再换皮肤。").
+					Style(style.FontSize(12), style.TextColor(style.Palette.Warning))
 			})
 		}
 		if len(chosen.skins) == 0 {
-			compactEmpty(c, iconSkins, "这个角色还没有安装皮肤。", "在商店里搜索这个角色的皮肤，安装后会出现在这里。")
+			compactEmpty(iconSkins, "这个角色还没有安装皮肤。", "在商店里搜索这个角色的皮肤，安装后会出现在这里。")
 			return
 		}
-		ui.GridView(c, &s.grid, len(chosen.skins), skinCellWidth, skinCellHeight, func(i int) {
-			s.skinCard(c, chosen, chosen.skins[i], reading)
-		}).Grow(1)
+		ui.GridView(chosen.skins, func(entry skinEntry) string { return entry.mod.ID },
+			func(entry skinEntry, _ ui.ListRow) {
+				s.skinCard(chosen, entry, reading)
+			}).CellSize(skinCellWidth, skinCellHeight).Style(style.Grow(1))
 	})
 }
 
@@ -297,83 +296,89 @@ const (
 var heroPicture = box{W: 36, H: 36}
 
 // skinCard is one skin: its picture, its state, and what can be done to it.
-func (s *skinsPage) skinCard(c *ui.Context, row heroRow, entry skinEntry, reading bool) {
-	t := c.Theme()
+func (s *skinsPage) skinCard(row heroRow, entry skinEntry, reading bool) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	disabled := reading || s.app.state().gameRunning
-	card := ui.Column(c).Fill().Clip().Background(t.Surface).
-		Border(1, t.Border).Radius(14).Shadow(0, 1, 2, 0, shadowColor(t))
-	hovered := card.Hovered()
-	if hovered && !disabled {
-		card.Border(1, t.Accent.Mix(t.Surface, 0.55)).Shadow(0, 8, 20, 0, shadowColor(t))
+	cardStyle := []style.Attr{
+		style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip),
+		style.Background(style.Palette.Surface), style.BorderWidth(1),
+		style.BorderColor(style.Palette.Border), style.Radius(14),
+		style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)}),
+		style.Hover(
+			style.BorderColor(t.Accent.Mix(t.Surface, 0.55)),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 20, Spread: 0, Color: shadowColor(t)}),
+			style.Y(-2),
+		),
+		cardTransition,
 	}
-	card.Transition(cardTransition)
-	if hovered && !disabled {
-		card.AnimatePose(ui.Pose{Y: -2}, ui.Snappy)
-	} else {
-		card.AnimatePose(ui.Pose{}, ui.Snappy)
-	}
-	card.Children(func() {
-		ui.Row(c).WidthPercent(100).Height(float32(skinPicture.H)).
-			Background(t.Background).Clip().Justify(ui.Center).AlignItems(ui.Center).
+	ui.Column().Style(cardStyle...).Children(func() {
+		ui.Row().Style(style.Width(style.Percent(100)), style.Height(float32(skinPicture.H)), style.Background(style.Palette.
+			Background), style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center)).
 			Children(func() {
 				if bitmap := s.app.thumbnails.get(s.app.cardPicture(entry.info.ThumbLarge, entry.info.Thumb, skinPicture), skinPicture, s.app.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
-						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
+					ui.Image(bitmap).Fit(ui.Cover).
+						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y).Style(style.Width(style.Fill), style.Height(style.Fill))
+
 				} else if entry.info.Thumb == "" {
-					ui.Icon(c, iconSkins()).Size(24, 24).TextColor(t.Border)
+					ui.Icon(iconSkins()).Style(style.Width(24), style.Height(24), style.TextColor(style.Palette.Border))
 				}
 				if entry.mod.Enabled {
-					ui.Box(c).Absolute().Top(8).Left(8).Children(func() {
-						chip(c, "穿着中", toneSuccess, "这个角色正在使用这套皮肤。")
+					ui.Box().Style(style.Position(style.Absolute), style.Top(8), style.Left(8)).Children(func() {
+						chip("穿着中", toneSuccess, "这个角色正在使用这套皮肤。")
 					})
 				}
-				ui.Box(c).Absolute().Top(6).Right(6).Children(func() {
-					del := ui.ButtonBase(c).Size(28, 28).Radius(8).Center().
-						Background(t.Surface).
+				ui.Box().Style(style.Position(style.Absolute), style.Top(6), style.Right(6)).Children(func() {
+					del := ui.ButtonBase().Style(
+						style.Width(28), style.Height(28), style.Radius(8),
+						style.Align(style.Center), style.Justify(style.Center),
+						style.Background(style.Palette.Surface),
+						style.Hover(style.Background(t.Danger.Mix(t.Surface, 0.9))),
+						quickTransition,
+					).
 						Label("删除 " + entry.mod.ID).
 						Tooltip("删除").
 						Disabled(disabled).
-						OnClick(func() { s.deleteAsk = entry.mod.ID })
-					if del.Hovered() {
-						del.Background(t.Danger.Mix(t.Surface, 0.9))
-					}
-					del.Transition(quickTransition)
+						OnClick(func() {
+							s.deleteAsk = entry.mod.ID
+							s.app.invalidate()
+						})
 					del.Children(func() {
-						color := t.TextMuted
-						if del.Hovered() {
-							color = t.Danger
-						}
-						ui.Icon(c, iconTrash()).Size(14, 14).TextColor(color)
+						ui.Icon(iconTrash()).Style(
+							style.Width(14), style.Height(14),
+							style.TextColor(style.Palette.TextMuted),
+							style.GroupHover(style.TextColor(style.Palette.Danger)),
+						)
 					})
 				})
 			})
-		ui.Column(c).FillWidth().Grow(1).Padding(10).Gap(4).Children(func() {
-			ui.Text(c, entry.name).FontSize(14).Bold().MaxLines(1).Ellipsis("…")
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Padding(10), style.Gap(4)).Children(func() {
+			ui.Text(entry.name).Style(style.FontSize(14), style.FontWeight(style.Bold), style.MaxLines(1), style.Ellipsis("…"))
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 				state, tone := "未启用", toneMuted
 				if entry.mod.Enabled {
 					state, tone = "已启用", toneSuccess
 				}
-				chip(c, state, tone, "")
-				ui.Spacer(c)
+				chip(state, tone, "")
+				ui.Spacer()
 			})
-			ui.Spacer(c)
-			ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Spacer()
+			ui.Row().Style(style.Width(style.Fill), style.Gap(4), style.Align(style.Center)).Children(func() {
 				action := "穿上"
 				if entry.mod.Enabled {
 					action = "脱下"
 				}
-				wear := ui.Button(c, "").
+				wear := ui.Button("").
 					Label(action + " " + entry.name).
 					Disabled(disabled).
 					OnClick(func() { s.app.wearSkin(row.hero, entry.mod.ID, !entry.mod.Enabled) })
-				wear.Children(func() { actionIcon(c, iconCheck, action) })
+				wear.Children(func() { actionIcon(iconCheck, action) })
 				if kind, id, ok := submissionOf(entry.mod, entry.info); ok {
-					original := ui.Button(c, "").
+					original := ui.Button("").
 						Label("在商店中打开 " + entry.name + " 的原帖").
 						Disabled(disabled).
 						OnClick(func() { s.app.openInStore(kind, id) })
-					original.Children(func() { actionIcon(c, iconStore, "原帖") })
+					original.Children(func() { actionIcon(iconStore, "原帖") })
 				}
 			})
 		})
@@ -381,7 +386,7 @@ func (s *skinsPage) skinCard(c *ui.Context, row heroRow, entry skinEntry, readin
 }
 
 // deleteDialog asks before a skin's files go.
-func (s *skinsPage) deleteDialog(c *ui.Context) {
+func (s *skinsPage) deleteDialog() {
 	if s.deleteAsk == "" {
 		return
 	}
@@ -391,15 +396,21 @@ func (s *skinsPage) deleteDialog(c *ui.Context) {
 	if name == "" {
 		name = id
 	}
-	open := true
-	switch ui.AlertDialog(c, &open, "删除“"+name+"”？",
-		"这个模组的文件会从模组目录里删掉，不能撤销。", "取消", "确认删除") {
-	case 0, ui.AlertDismissed:
-		s.deleteAsk = ""
-	case 1:
-		s.deleteAsk = ""
-		s.app.removeMod(id)
-	}
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v && s.deleteAsk != "" {
+			s.deleteAsk = ""
+			s.app.invalidate()
+		}
+	})
+	ui.AlertDialog(open, "删除“"+name+"”？",
+		"这个模组的文件会从模组目录里删掉，不能撤销。",
+		ui.AlertButton{Label: "取消"},
+		ui.AlertButton{Label: "确认删除", Destructive: true, OnClick: func() {
+			s.deleteAsk = ""
+			s.app.removeMod(id)
+		}},
+	)
 }
 
 // browse opens the store narrowed to this hero's skins. The category tree and
@@ -407,6 +418,7 @@ func (s *skinsPage) deleteDialog(c *ui.Context) {
 func (s *skinsPage) browse(hero string) {
 	s.app.store.openHero(hero)
 	s.app.router.Push("/store")
+	s.app.invalidate()
 }
 
 // skinEntries turns the profile's mods into the skins the page groups. A mod
@@ -727,11 +739,11 @@ func (a *app) openHeroDialog(id string) {
 
 // heroDialog assigns a mod to a hero by hand, which is the way a mod the
 // catalogue filed nowhere gets a row on the skins page.
-func (a *app) heroDialog(c *ui.Context) {
+func (a *app) heroDialog() {
 	if !a.heroOpen || a.heroAsk == "" {
 		return
 	}
-	t := c.Theme()
+
 	names := a.heroNamesState()
 	id := a.heroAsk
 	info := a.modInfo(id)
@@ -751,76 +763,82 @@ func (a *app) heroDialog(c *ui.Context) {
 		options = append(options, a.heroChoice)
 	}
 
-	ui.Modal(c, &a.heroOpen, func() {
-		dialogPanel(c, 440, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconUser()).Size(17, 17).TextColor(t.Accent)
-				ui.Text(c, "指定角色").FontSize(18).Bold()
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.heroOpen = false
+			a.heroAsk = ""
+			a.invalidate()
+		}
+	})
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Width(440), style.Padding(20), style.Gap(12), style.Radius(16))
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconUser()).Style(style.Width(17), style.Height(17), style.TextColor(style.Palette.Accent))
+			ui.Text("指定角色").Style(style.FontSize(18), style.FontWeight(style.Bold))
+		})
+		ui.Text(name+"（#"+id+"）").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		switch {
+		case names.busy:
+			ui.Text("正在读取角色列表…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		case names.err != "":
+			ui.Text("读不到角色列表，用的是内置名单："+names.err).
+				Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		}
+		chosen := ui.NewSignal(a.heroChoice)
+		ui.Select(chosen, options).Label("角色").OnChange(func() {
+			a.heroChoice = chosen.Peek()
+		})
+		ui.Text("「自动」按分类和名字判断；「通用/其他」表示它不属于任何角色。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			ui.Button("取消").OnClick(func() {
+				a.heroOpen = false
+				a.heroAsk = ""
+				a.invalidate()
 			})
-			ui.Text(c, name+"（#"+id+"）").FontSize(12).TextColor(t.TextMuted)
-			switch {
-			case names.busy:
-				ui.Text(c, "正在读取角色列表…").FontSize(12).TextColor(t.TextMuted)
-			case names.err != "":
-				ui.Text(c, "读不到角色列表，用的是内置名单："+names.err).
-					FontSize(12).TextColor(t.Danger)
-			}
-			chosen := a.heroChoice
-			ui.Select(c, &chosen, options).Label("角色").OnChange(func() {
-				a.heroChoice = chosen
-			})
-			ui.Text(c, "「自动」按分类和名字判断；「通用/其他」表示它不属于任何角色。").
-				FontSize(12).TextColor(t.TextMuted)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").OnClick(func() {
-					a.heroOpen = false
-					a.heroAsk = ""
-				})
-				ui.PrimaryButton(c, "保存").OnClick(func() {
-					value := a.heroChoice
-					switch value {
-					case heroAutoLabel:
-						value = ""
-					case genericHeroLabel:
-						value = heroes.Generic
-					default:
-						if hero, ok := heroes.Normalize(value); ok {
-							value = hero
-						}
+			ui.PrimaryButton("保存").OnClick(func() {
+				value := a.heroChoice
+				switch value {
+				case heroAutoLabel:
+					value = ""
+				case genericHeroLabel:
+					value = heroes.Generic
+				default:
+					if hero, ok := heroes.Normalize(value); ok {
+						value = hero
 					}
-					a.heroOpen = false
-					a.heroAsk = ""
-					a.setHeroOverride(id, value)
-				})
+				}
+				a.heroOpen = false
+				a.heroAsk = ""
+				a.setHeroOverride(id, value)
 			})
 		})
 	})
-	if !a.heroOpen {
-		a.heroAsk = ""
-	}
 }
 
 // skinsSection holds what the app does about a hero and its skins. Both are
 // the user's calls: the exclusive behavior is the default, but an old
 // installation that already has several skins enabled keeps them either way.
-func (a *app) skinsSection(c *ui.Context, s state) {
-	t := c.Theme()
-	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconSkins()).Size(15, 15).TextColor(t.TextMuted)
-			ui.Text(c, "角色皮肤").FontSize(15).Bold()
+func (a *app) skinsSection(s state) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	panel(t).Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconSkins()).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.TextMuted))
+			ui.Text("角色皮肤").Style(style.FontSize(15), style.FontWeight(style.Bold))
 		})
-		allow := s.allowMultipleSkins
-		ui.Checkbox(c, &allow, "允许同一角色同时启用多套皮肤").OnChange(func() {
-			a.setAllowMultipleSkins(allow)
+		allow := ui.NewSignal(s.allowMultipleSkins)
+		ui.Checkbox(allow, "允许同一角色同时启用多套皮肤").OnChange(func() {
+			a.setAllowMultipleSkins(allow.Peek())
 		})
-		warn := !s.skipSkinConflictWarning
-		ui.Checkbox(c, &warn, "安装时提醒角色冲突").OnChange(func() {
-			a.setSkipSkinConflictWarning(!warn)
+		warn := ui.NewSignal(!s.skipSkinConflictWarning)
+		ui.Checkbox(warn, "安装时提醒角色冲突").OnChange(func() {
+			a.setSkipSkinConflictWarning(!warn.Peek())
 		})
-		ui.Text(c, "关掉「允许多套」时，一个角色穿上一套皮肤会先脱下其它的；"+
+		ui.Text("关掉「允许多套」时，一个角色穿上一套皮肤会先脱下其它的；"+
 			"已经同时启用的多套只在角色页标出来，不会自动改动。").
-			FontSize(12).TextColor(t.TextMuted)
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	})
 }
 

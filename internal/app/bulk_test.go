@@ -13,7 +13,7 @@ import (
 )
 
 // bulkApp is a mods page with three plain mods, the first two enabled.
-func bulkApp(t *testing.T) (*app, ui.Tester, addons.Profile) {
+func bulkApp(t *testing.T) (*app, *testUI, addons.Profile) {
 	t.Helper()
 	a, install, profile, _ := profileApp(t)
 	addMod(t, profile, "111", "a.vpk")
@@ -95,12 +95,12 @@ func TestSelectionModeTogglesByClickingTheRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("mod 111 is not shown: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if !a.modSelected("111") {
 		t.Errorf("clicking the row body did not check the mod")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.modSelected("111") {
 		t.Errorf("clicking the row body again did not uncheck the mod")
@@ -111,7 +111,7 @@ func TestSelectionModeTogglesByClickingTheRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("the switch is not shown: %q", tt.Texts())
 	}
-	tt.ClickAt(sw.X+sw.W/2, sw.Y+sw.H/2)
+	tt.ClickAt(ui.Point{X: sw.X + sw.W/2, Y: sw.Y + sw.H/2})
 	tt.Frame()
 	if a.installed().err != "" {
 		t.Errorf("clicking the stood-down switch reported %q", a.installed().err)
@@ -156,6 +156,7 @@ func TestSearchAndEnabledOnlyFilterTogether(t *testing.T) {
 	a.setModSelected("2", true)
 	a.modsQuery = "alice"
 	a.modsEnabledOnly = true
+	a.invalidate()
 	tt.Frame()
 
 	if !tt.HasText("Yamato Cyber") {
@@ -171,6 +172,7 @@ func TestSearchAndEnabledOnlyFilterTogether(t *testing.T) {
 	// With the enabled filter off, the name still matches on its own.
 	a.modsEnabledOnly = false
 	a.modsQuery = "yamato"
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("Yamato Cyber") || !tt.HasText("Yamato Voice") {
 		t.Errorf("name matching stopped working: %q", tt.Texts())
@@ -187,6 +189,7 @@ func TestBatchAfterFilteringTouchesOnlyTheSelected(t *testing.T) {
 	a.setModSelected("111", true)
 	a.setModSelected("222", true)
 	a.modsQuery = "333"
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("已选 2 个") {
 		t.Fatalf("the batch bar lost the hidden selection: %q", tt.Texts())
@@ -207,7 +210,7 @@ func TestBatchAfterFilteringTouchesOnlyTheSelected(t *testing.T) {
 
 // bulkSkinApp is a mods page with two Yamato skins and a third mod, the third
 // not a skin at all. The skins start disabled unless on enables one.
-func bulkSkinApp(t *testing.T, on int) (*app, ui.Tester, addons.Profile) {
+func bulkSkinApp(t *testing.T, on int) (*app, *testUI, addons.Profile) {
 	t.Helper()
 	a, install, profile, _ := profileApp(t)
 	addMod(t, profile, "1", "a.vpk")
@@ -405,7 +408,7 @@ func TestCheckingAModStartsSelectionMode(t *testing.T) {
 	if !ok {
 		t.Fatalf("mod 222 is not shown: %q", tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if !a.modSelected("222") {
 		t.Error("clicking the row body after ticking a checkbox did not check it")

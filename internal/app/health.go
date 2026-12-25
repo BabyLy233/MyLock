@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -962,6 +963,7 @@ func (a *app) writeReviewed(install *game.Install, folder string, submitted subm
 // are from the files as they are now.
 func (a *app) openCompatibility() {
 	a.health.compatOpen = true
+	a.invalidate()
 	a.checkHealth(true)
 }
 
@@ -969,6 +971,7 @@ func (a *app) closeCompatibility() {
 	a.mu.Lock()
 	a.health.compatOpen = false
 	a.mu.Unlock()
+	a.invalidate()
 }
 
 // fixCompatibility opts the mods in and rebuilds the package in one manifest
@@ -1262,13 +1265,13 @@ func healthStampLabel(health modhealth.Health) (string, string) {
 
 // healthStamp draws that badge, named for the full sentence so that a screen
 // reader and the pointer both still get what a check found.
-func (a *app) healthStamp(c *ui.Context, health modhealth.Health) {
+func (a *app) healthStamp(health modhealth.Health) {
 	label, tone := healthStampLabel(health)
 	full, _ := healthLine(health)
-	chip(c, label, tone, full)
+	chip(label, tone, full)
 }
 
-func healthToneColor(t *ui.Theme, tone string) ui.Color {
+func healthToneColor(t *ui.Theme, tone string) style.Color {
 	switch tone {
 	case "accent":
 		return t.Accent
@@ -1283,21 +1286,20 @@ func healthToneColor(t *ui.Theme, tone string) ui.Color {
 // reviewSection asks the player to choose between contributors that rewrote
 // the same localization token or compiled-data field. Nothing is written until
 // every choice is applied.
-func (a *app) reviewSection(c *ui.Context, review *pendingReview, draft map[string]string,
+func (a *app) reviewSection(review *pendingReview, draft map[string]string,
 	names map[string]string, busy, checking bool) {
-	t := c.Theme()
 	count := len(review.conflicts) + len(review.dataConflicts)
-	ui.Column(c).FillWidth().Gap(8).Padding(12).Background(t.Background).
-		Border(1, t.Border).Radius(10).Children(func() {
-		ui.Text(c, fmt.Sprintf("%d 处冲突需要选择", count)).FontSize(13).Bold()
-		ui.Text(c, "多个模组改写了同一词条或数据项。选用其中一个后，兼容包才会写入；选择会被记住，文件不变时不再询问。").
-			FontSize(12).TextColor(t.TextMuted)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(8), style.Padding(12), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border), style.Radius(10)).Children(func() {
+		ui.Textf("%d 处冲突需要选择", count).Style(style.FontSize(13), style.FontWeight(style.Bold))
+		ui.Text("多个模组改写了同一词条或数据项。选用其中一个后，兼容包才会写入；选择会被记住，文件不变时不再询问。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		height := float32(count*64 + 4)
 		if height > 300 {
 			height = 300
 		}
-		ui.Scroll(c).WidthPercent(100).Height(height).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.ScrollView().Style(style.Width(style.Percent(100)), style.Height(height)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 				for _, conflict := range review.conflicts {
 					key := conflict.Key
 					choices := localizationChoices(conflict, names)
@@ -1309,10 +1311,14 @@ func (a *app) reviewSection(c *ui.Context, review *pendingReview, draft map[stri
 					if !slices.Contains(labels, chosen) {
 						chosen = labels[0]
 					}
-					ui.Column(c).FillWidth().Gap(3).Children(func() {
-						ui.Text(c, filepath.Base(conflict.FilePath)+" · "+conflict.Token).
-							FontSize(12).Bold().MaxLines(1).Ellipsis("…")
-						ui.Select(c, &chosen, labels).OnChange(func() { a.setReviewDraft(key, chosen) })
+					chosenSig := ui.NewSignal(chosen)
+					ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+						ui.Text(filepath.Base(conflict.FilePath)+" · "+conflict.Token).
+							Style(style.FontSize(12), style.FontWeight(style.Bold), style.MaxLines(1), style.Ellipsis("…"))
+						ui.Select(chosenSig, labels).OnChange(func() {
+							a.setReviewDraft(key, chosenSig.Peek())
+							a.invalidate()
+						})
 					})
 				}
 				for _, conflict := range review.dataConflicts {
@@ -1326,24 +1332,28 @@ func (a *app) reviewSection(c *ui.Context, review *pendingReview, draft map[stri
 					if !slices.Contains(labels, chosen) {
 						chosen = labels[0]
 					}
+					chosenSig := ui.NewSignal(chosen)
 					label := filepath.Base(conflict.FilePath) + " · " + conflict.RowName
 					if conflict.FieldPath != "" {
 						label += " · " + conflict.FieldPath
 					}
-					ui.Column(c).FillWidth().Gap(3).Children(func() {
-						ui.Text(c, label).FontSize(12).Bold().MaxLines(1).Ellipsis("…")
-						ui.Select(c, &chosen, labels).OnChange(func() { a.setReviewDraft(key, chosen) })
+					ui.Column().Style(style.Width(style.Fill), style.Gap(3)).Children(func() {
+						ui.Text(label).Style(style.FontSize(12), style.FontWeight(style.Bold), style.MaxLines(1), style.Ellipsis("…"))
+						ui.Select(chosenSig, labels).OnChange(func() {
+							a.setReviewDraft(key, chosenSig.Peek())
+							a.invalidate()
+						})
 					})
 				}
 			})
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.PrimaryButton(c, "应用选择").
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.PrimaryButton("应用选择").
 				Label("按所选模组重建兼容包").
 				Disabled(busy || checking || a.gameRunningNow()).
 				OnClick(func() { a.submitReview(draftResolutions(review, draft, names)) })
-			ui.Text(c, "沿用加载顺序表示不单独指定，与修复前的行为一致。").
-				FontSize(11).TextColor(t.TextMuted)
+			ui.Text("沿用加载顺序表示不单独指定，与修复前的行为一致。").
+				Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 	})
 }
@@ -1351,11 +1361,12 @@ func (a *app) reviewSection(c *ui.Context, review *pendingReview, draft map[stri
 // compatibilityDialog lists each mod with something to say about compatibility.
 // The buttons act on one mod, and the footer fixes every mod that can be fixed
 // in one write.
-func (a *app) compatibilityDialog(c *ui.Context) {
+func (a *app) compatibilityDialog() {
+	c := ui.Current()
 	if !a.health.compatOpen {
 		return
 	}
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	h := a.healthState()
 	mods := a.installed()
 	infos := a.modInfos()
@@ -1364,175 +1375,176 @@ func (a *app) compatibilityDialog(c *ui.Context) {
 		names[mod.ID] = modName(mod.ID, infos[mod.ID])
 	}
 
-	open := true
-	ui.Modal(c, &open, func() {
-		dialogPanel(c, 680, func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconShield()).Size(18, 18).TextColor(t.Accent)
-				ui.Text(c, "兼容性").FontSize(18).Bold()
-				ui.Spacer(c)
-				if h.checking {
-					ui.Spinner(c)
-				}
-				ui.Button(c, "重新检查").
-					Label("重新检查模组兼容性").
-					Disabled(h.checking || h.busy).
-					OnClick(func() { a.checkHealth(true) })
-			})
-			ui.Text(c, "检查只读取模组和游戏文件；修复写进独立的兼容包，不改动原模组文件。").
-				FontSize(12).TextColor(t.TextMuted)
-			if h.review != nil {
-				a.reviewSection(c, h.review, h.draft, names, h.busy, h.checking)
-			}
-
-			var shown []addons.Mod
-			var fixable []string
-			extraHeight := 0
-			for _, mod := range mods.list {
-				health, ok := h.byID[mod.ID]
-				if !ok {
-					continue
-				}
-				hud := hudSummary(health.HudChecks)
-				if health.Status != modhealth.StatusWorks || health.Repairs > 0 || hud != "" {
-					shown = append(shown, mod)
-				}
-				if hud != "" {
-					extraHeight += 15
-				}
-				extraHeight += len(health.OverlapDetails) * 30
-				if health.Repairs > 0 && health.Status != modhealth.StatusFixed && !health.ScopeIncomplete {
-					fixable = append(fixable, mod.ID)
-				}
-			}
-			if h.checkedAt.IsZero() && !h.checking && h.err == "" {
-				ui.Text(c, "还没有检查结果。").FontSize(12).TextColor(t.TextMuted)
-			}
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.closeCompatibility()
+		}
+	})
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Width(680), style.Padding(20), style.Gap(12), style.Radius(16))
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconShield()).Style(style.Width(18), style.Height(18), style.TextColor(style.Palette.Accent))
+			ui.Text("兼容性").Style(style.FontSize(18), style.FontWeight(style.Bold))
+			ui.Spacer()
 			if h.checking {
-				if h.total > 0 {
-					ui.Text(c, fmt.Sprintf("正在检查 %d/%d 个模组…", h.checked, h.total)).
-						FontSize(12).TextColor(t.TextMuted)
-				} else {
-					ui.Text(c, "正在检查…").FontSize(12).TextColor(t.TextMuted)
-				}
+				ui.Spinner()
 			}
-			if len(shown) == 0 && !h.checking && h.err == "" {
-				ui.Text(c, "没有发现兼容性问题。").FontSize(12).TextColor(t.TextMuted)
+			ui.Button("重新检查").
+				Label("重新检查模组兼容性").
+				Disabled(h.checking || h.busy).
+				OnClick(func() { a.checkHealth(true) })
+		})
+		ui.Text("检查只读取模组和游戏文件；修复写进独立的兼容包，不改动原模组文件。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		if h.review != nil {
+			a.reviewSection(h.review, h.draft, names, h.busy, h.checking)
+		}
+
+		var shown []addons.Mod
+		var fixable []string
+		extraHeight := 0
+		for _, mod := range mods.list {
+			health, ok := h.byID[mod.ID]
+			if !ok {
+				continue
 			}
-			if len(shown) > 0 {
-				height := float32(len(shown)*56 + extraHeight + 4)
-				if height > 380 {
-					height = 380
-				}
-				ui.Scroll(c).WidthPercent(100).Height(height).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						for _, mod := range shown {
-							mod := mod
-							health := h.byID[mod.ID]
-							line, tone := healthLine(health)
-							name := modName(mod.ID, infos[mod.ID])
-							ui.Row(c).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).
-								Background(t.Background).Border(1, t.Border).Radius(10).Children(func() {
-								ui.Column(c).Grow(1).Gap(3).Children(func() {
-									ui.Text(c, name).FontSize(14).Bold().MaxLines(1).Ellipsis("…")
-									ui.Text(c, line).FontSize(12).TextColor(healthToneColor(t, tone))
-									if health.Warnings > 0 {
-										ui.Text(c, fmt.Sprintf("%d 项问题需要模组作者更新", health.Warnings)).
-											FontSize(11).TextColor(t.TextMuted)
-									}
-									if hud := hudSummary(health.HudChecks); hud != "" {
-										ui.Text(c, hud).FontSize(11).TextColor(t.TextMuted).
-											MaxLines(2).Ellipsis("…")
-									}
-									for _, detail := range health.OverlapDetails {
-										ui.Text(c, detail).FontSize(11).TextColor(t.TextMuted).
-											MaxLines(3).Ellipsis("…")
-									}
-								})
-								ui.Row(c).Shrink(0).Gap(6).Children(func() {
-									if health.Repairs > 0 && health.Status != modhealth.StatusFixed {
-										ui.PrimaryButton(c, "修复").
-											Label("修复 " + name).
-											Disabled(h.busy || h.checking || h.review != nil || !mod.Enabled || health.ScopeIncomplete || a.gameRunningNow()).
-											OnClick(func() { a.fixCompatibility([]string{mod.ID}) })
-									}
-									if health.Status == modhealth.StatusFixed {
-										ui.Button(c, "使用原文件").
-											Label("让 " + name + " 使用原文件").
-											Disabled(h.busy || h.checking || a.gameRunningNow()).
-											OnClick(func() { a.restoreCompatibility(mod.ID) })
-									}
-								})
+			hud := hudSummary(health.HudChecks)
+			if health.Status != modhealth.StatusWorks || health.Repairs > 0 || hud != "" {
+				shown = append(shown, mod)
+			}
+			if hud != "" {
+				extraHeight += 15
+			}
+			extraHeight += len(health.OverlapDetails) * 30
+			if health.Repairs > 0 && health.Status != modhealth.StatusFixed && !health.ScopeIncomplete {
+				fixable = append(fixable, mod.ID)
+			}
+		}
+		if h.checkedAt.IsZero() && !h.checking && h.err == "" {
+			ui.Text("还没有检查结果。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
+		if h.checking {
+			if h.total > 0 {
+				ui.Textf("正在检查 %d/%d 个模组…", h.checked, h.total).
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			} else {
+				ui.Text("正在检查…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			}
+		}
+		if len(shown) == 0 && !h.checking && h.err == "" {
+			ui.Text("没有发现兼容性问题。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		}
+		if len(shown) > 0 {
+			height := float32(len(shown)*56 + extraHeight + 4)
+			if height > 380 {
+				height = 380
+			}
+			ui.ScrollView().Style(style.Width(style.Percent(100)), style.Height(height)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					for _, mod := range shown {
+						mod := mod
+						health := h.byID[mod.ID]
+						line, tone := healthLine(health)
+						name := modName(mod.ID, infos[mod.ID])
+						ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(10), style.Align(style.Center), style.Background(style.Palette.
+							Background), style.BorderWidth(1), style.BorderColor(style.Palette.
+							Border), style.Radius(10)).Children(func() {
+							ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+								ui.Text(name).Style(style.FontSize(14), style.FontWeight(style.Bold), style.MaxLines(1), style.Ellipsis("…"))
+								ui.Text(line).Style(style.FontSize(12), style.TextColor(healthToneColor(t, tone)))
+								if health.Warnings > 0 {
+									ui.Textf("%d 项问题需要模组作者更新", health.Warnings).
+										Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+								}
+								if hud := hudSummary(health.HudChecks); hud != "" {
+									ui.Text(hud).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(2), style.Ellipsis("…"))
+								}
+								for _, detail := range health.OverlapDetails {
+									ui.Text(detail).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(3), style.Ellipsis("…"))
+								}
 							})
-						}
-					})
+							ui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
+								if health.Repairs > 0 && health.Status != modhealth.StatusFixed {
+									ui.PrimaryButton("修复").
+										Label("修复 " + name).
+										Disabled(h.busy || h.checking || h.review != nil || !mod.Enabled || health.ScopeIncomplete || a.gameRunningNow()).
+										OnClick(func() { a.fixCompatibility([]string{mod.ID}) })
+								}
+								if health.Status == modhealth.StatusFixed {
+									ui.Button("使用原文件").
+										Label("让 " + name + " 使用原文件").
+										Disabled(h.busy || h.checking || a.gameRunningNow()).
+										OnClick(func() { a.restoreCompatibility(mod.ID) })
+								}
+							})
+						})
+					}
 				})
-			}
-			if h.err != "" {
-				ui.Text(c, h.err).FontSize(12).TextColor(t.Danger)
-			}
-			if h.compatErr != "" {
-				ui.Text(c, h.compatErr).FontSize(12).TextColor(t.Danger)
-			}
-			if h.busy {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, "正在写入兼容包…").FontSize(12).TextColor(t.TextMuted)
-				})
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if len(fixable) > 0 {
-					ui.PrimaryButton(c, "全部修复").
-						Label("修复所有可修复的模组").
-						Disabled(h.busy || h.checking || h.review != nil || a.gameRunningNow()).
-						OnClick(func() { a.fixCompatibility(fixable) })
-				}
-				ui.Button(c, "关闭").OnClick(a.closeCompatibility)
 			})
+		}
+		if h.err != "" {
+			ui.Text(h.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		}
+		if h.compatErr != "" {
+			ui.Text(h.compatErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		}
+		if h.busy {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在写入兼容包…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			})
+		}
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			if len(fixable) > 0 {
+				ui.PrimaryButton("全部修复").
+					Label("修复所有可修复的模组").
+					Disabled(h.busy || h.checking || h.review != nil || a.gameRunningNow()).
+					OnClick(func() { a.fixCompatibility(fixable) })
+			}
+			ui.Button("关闭").OnClick(a.closeCompatibility)
 		})
 	})
-	if !open {
-		a.closeCompatibility()
-	}
 }
 
 // healthSection is the settings page's view of the check: when it last ran,
 // what it found and the way to run it again.
-func (a *app) healthSection(c *ui.Context, s state) {
-	t := c.Theme()
+func (a *app) healthSection(s state) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	h := a.healthState()
-	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconShield()).Size(15, 15).TextColor(t.TextMuted)
-			ui.Text(c, "兼容性检查").FontSize(15).Bold()
+	panel(t).Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconShield()).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.TextMuted))
+			ui.Text("兼容性检查").Style(style.FontSize(15), style.FontWeight(style.Bold))
 		})
-		ui.Text(c, "检查已安装模组与当前游戏文件的差异。修复写进独立的兼容包，原模组文件不变。").
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text("检查已安装模组与当前游戏文件的差异。修复写进独立的兼容包，原模组文件不变。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		switch {
 		case h.checkedAt.IsZero():
-			ui.Text(c, "还没有检查过。").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("还没有检查过。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		case h.checking:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, fmt.Sprintf("正在检查 %d/%d 个模组…", h.checked, h.total)).
-					FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Textf("正在检查 %d/%d 个模组…", h.checked, h.total).
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 		default:
-			ui.Text(c, "上次检查："+h.checkedAt.Local().Format("2006-01-02 15:04")).
-				FontSize(12).TextColor(t.TextMuted)
+			ui.Text("上次检查："+h.checkedAt.Local().Format("2006-01-02 15:04")).
+				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		if h.err != "" {
-			ui.Text(c, h.err).FontSize(12).TextColor(t.Danger)
+			ui.Text(h.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Button(c, "检查兼容性").
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Button("检查兼容性").
 				Disabled(s.install == nil || h.checking || h.busy).
 				OnClick(func() { a.checkHealth(true) })
-			ui.Button(c, "查看详情").
+			ui.Button("查看详情").
 				Disabled(s.install == nil).
 				OnClick(a.openCompatibility)
-			ui.Text(c, fmt.Sprintf("规则版本 %d", modhealth.RulesRevision)).
-				FontSize(11).TextColor(t.TextMuted)
+			ui.Textf("规则版本 %d", modhealth.RulesRevision).
+				Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 		})
 	})
 }

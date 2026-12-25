@@ -6,7 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/bodgit/sevenzip v1.6.5
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/klauspost/compress v1.19.0
 	github.com/nwaples/rardecode/v2 v2.4.5
 	github.com/pierrec/lz4/v4 v4.1.27
@@ -30,6 +30,6 @@ require (
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	go4.org v0.0.0-20260112195520-a5071408f32f // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 )

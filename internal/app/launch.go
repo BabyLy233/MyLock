@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -21,7 +22,7 @@ import (
 // there is no second, one-session way to start without mods any more. What
 // each of them is doing, and what it came to, is the status bar's chips rather
 // than a line under them.
-func (a *app) launchControls(c *ui.Context, s state) {
+func (a *app) launchControls(s state) {
 	mods := a.installed()
 	// Nothing is started or switched while the mods are being switched or the
 	// game's configuration is being written: both of those write that
@@ -35,27 +36,28 @@ func (a *app) launchControls(c *ui.Context, s state) {
 		launchTip = "以原版方式启动：不加载任何模组（「启用模组」开着时才会加载）。"
 	}
 
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+	modsOn := ui.NewSignal(enabled)
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 		// Switch first and its caption after it, as the settings page's
 		// switches do: the caption is plain text beside the control.
-		ui.Switch(c, &enabled).
+		ui.Switch(modsOn, "").
 			Label("启用模组").
 			Tooltip("开：游戏加载模组。关：游戏不加载任何模组，从 Steam 启动也一样，直到再打开。").
 			Disabled(busy || s.modsSwitching).
-			OnChange(func() { a.setModsEnabled(enabled) })
-		ui.Text(c, "启用模组").FontSize(13)
+			OnChange(func() { a.setModsEnabled(modsOn.Peek()) })
+		ui.Text("启用模组").Style(style.FontSize(13))
 		// The one thing the page is for, drawn as the primary action so it
 		// reads as such beside the switch.
-		launch := ui.PrimaryButton(c, "").
+		launch := ui.PrimaryButton("").
 			Label("启动游戏").
 			Tooltip(launchTip).
 			Disabled(busy).
 			OnClick(func() { a.launch() })
 		launch.Children(func() {
-			actionIcon(c, iconPlay, "启动游戏")
+			actionIcon(iconPlay, "启动游戏")
 		})
 		if s.launching || s.modsSwitching {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
 	})
 }

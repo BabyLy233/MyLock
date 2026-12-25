@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/gb"
 )
 
@@ -63,7 +61,7 @@ func TestTheDetailPageCopiesAShareLink(t *testing.T) {
 	a.store.chosen = 0
 	a.store.mu.Unlock()
 	a.router.Push("/store")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("复制分享链接"); err != nil {
 		t.Fatal(err)

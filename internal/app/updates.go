@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -542,99 +543,88 @@ func (a *app) applyUpdateFiles() {
 // each. A mod may publish variants the user never installed, and an author who
 // replaced the files leaves nothing to match them against, so which of them an
 // update installs is the user's choice rather than all of them.
-func (a *app) updateFilesDialog(c *ui.Context) {
+func (a *app) updateFilesDialog() {
 	state := a.updateFilesState()
 	if state.ask == "" {
 		return
 	}
-	t := c.Theme()
+
 	name := a.modInfo(state.ask).Name
 	if name == "" {
 		name = state.ask
 	}
 
-	open := true
-	ui.Modal(c, &open, func() {
-		dialogPanel(c, 520, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconRefresh()).Size(17, 17).TextColor(t.Accent)
-				ui.Text(c, "选择更新文件").FontSize(18).Bold()
-			})
-			ui.Text(c, name+"（#"+state.ask+"）").FontSize(12).TextColor(t.TextMuted)
-			// When the author last changed it, and when this machine got it:
-			// the two dates that say whether what is installed is old.
-			ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-				if !state.latest.IsZero() {
-					ui.Text(c, "作者最近更新："+state.latest.Format(updateDateLayout)).
-						FontSize(12).TextColor(t.TextMuted)
-				}
-				if !state.installed.IsZero() {
-					ui.Text(c, "本机安装于："+state.installed.Format(updateDateLayout)).
-						FontSize(12).TextColor(t.TextMuted)
-				}
-			})
-			if state.replaced {
-				ui.Text(c, "作者已替换你安装的文件，默认选中最新版本。").
-					FontSize(12).TextColor(t.Warning)
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.closeUpdateFiles()
+		}
+	})
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(s.Width(520), s.Padding(20), s.Gap(12), s.Radius(16))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconRefresh()).Style(s.Width(17), s.Height(17), s.TextColor(s.Palette.Accent))
+			ui.Text("选择更新文件").Style(s.FontSize(18), s.FontWeight(s.Bold))
+		})
+		ui.Text(name+"（#"+state.ask+"）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		// When the author last changed it, and when this machine got it:
+		// the two dates that say whether what is installed is old.
+		ui.Row().Style(s.Gap(14), s.Align(s.Center)).Children(func() {
+			if !state.latest.IsZero() {
+				ui.Text("作者最近更新："+state.latest.Format(updateDateLayout)).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
-			a.installedFilesBlock(c, state)
-			ui.Text(c, "作者提供了多个文件。更新会下载勾选的文件，并用它们替换已安装的文件。").
-				FontSize(12).TextColor(t.TextMuted)
+			if !state.installed.IsZero() {
+				ui.Text("本机安装于："+state.installed.Format(updateDateLayout)).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+		if state.replaced {
+			ui.Text("作者已替换你安装的文件，默认选中最新版本。").
+				Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+		}
+		a.installedFilesBlock(state)
+		ui.Text("作者提供了多个文件。更新会下载勾选的文件，并用它们替换已安装的文件。").
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
-			// A mod can publish more files than fit, so the list scrolls rather
-			// than growing the dialog past the window. Each file takes two
-			// lines: its name and whether it is installed, then what the page
-			// says about it.
-			height := float32(len(state.files)*updateFileRow + 4)
-			if height > 340 {
-				height = 340
-			}
-			ui.Scroll(c).WidthPercent(100).Height(height).Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
-					for _, file := range state.files {
-						file := file
-						picked := state.picked[file.ID]
-						installed := slices.Contains(state.info.FileIDs, file.ID)
-						ui.Column(c).FillWidth().Gap(2).Children(func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								// The name is also on the block above and on the
-								// row beside it, so the box carries a name of
-								// its own: a click, and a screen reader, then
-								// know which one it is.
-								ui.Checkbox(c, &picked, file.Name).
-									Label("更新文件 " + file.Name).
-									OnChange(func() { a.pickUpdateFile(file.ID, picked) })
-								// Which file the mod was installed from is not
-								// something the page says: it is what the library
-								// recorded at install time.
-								if installed {
-									chip(c, "已安装", toneMuted, "这个文件就是本机安装的那一个。")
-								}
-							})
-							if line := updateFileLine(file); line != "" {
-								ui.Text(c, line).FontSize(11).TextColor(t.TextMuted).
-									MaxLines(2).Ellipsis("…")
+		height := float32(len(state.files)*updateFileRow + 4)
+		if height > 340 {
+			height = 340
+		}
+		ui.ScrollView().Style(s.Width(s.Percent(100)), s.Height(height)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				for _, file := range state.files {
+					file := file
+					picked := ui.NewSignal(state.picked[file.ID])
+					installed := slices.Contains(state.info.FileIDs, file.ID)
+					ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Checkbox(picked, file.Name).
+								Label("更新文件 " + file.Name).
+								OnChange(func() { a.pickUpdateFile(file.ID, picked.Peek()) })
+							if installed {
+								chip("已安装", toneMuted, "这个文件就是本机安装的那一个。")
 							}
 						})
-					}
-				})
-			})
-
-			if state.err != "" {
-				ui.Text(c, state.err).FontSize(12).TextColor(t.Danger)
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").OnClick(a.closeUpdateFiles)
-				ui.PrimaryButton(c, "更新").
-					Label("更新选中的文件").
-					Disabled(len(state.files) == 0 || len(state.picked) == 0).
-					OnClick(a.applyUpdateFiles)
+						if line := updateFileLine(file); line != "" {
+							ui.Text(line).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.Ellipsis("…"))
+						}
+					})
+				}
 			})
 		})
+
+		if state.err != "" {
+			ui.Text(state.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		}
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("取消").OnClick(a.closeUpdateFiles)
+			ui.PrimaryButton("更新").
+				Label("更新选中的文件").
+				Disabled(len(state.files) == 0 || len(state.picked) == 0).
+				OnClick(a.applyUpdateFiles)
+		})
 	})
-	if !open {
-		a.closeUpdateFiles()
-	}
 }
 
 // updateDateLayout is how the update dialog writes a date: the day the author
@@ -707,33 +697,31 @@ func groupedCount(n int) string {
 // list below can only offer what the author still hands out, so a file the
 // author archived -- or removed outright -- is missing from it, and "none of
 // these is marked installed" would leave the user guessing what they have.
-func (a *app) installedFilesBlock(c *ui.Context, state updateFilesState) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(3).Children(func() {
-		ui.Text(c, "你当前安装的文件").FontSize(12).Bold()
+func (a *app) installedFilesBlock(state updateFilesState) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+		ui.Text("你当前安装的文件").Style(s.FontSize(12), s.FontWeight(s.Bold))
 		if len(state.installedFiles) == 0 {
-			ui.Text(c, "没有记录来源文件（可能是手动安装或旧版本安装）。").
-				FontSize(11).TextColor(t.TextMuted)
+			ui.Text("没有记录来源文件（可能是手动安装或旧版本安装）。").
+				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		for _, entry := range state.installedFiles {
 			entry := entry
 			if !entry.found {
-				ui.Text(c, fmt.Sprintf("该文件已从作者页面移除（#%d）", entry.id)).
-					FontSize(11).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+				ui.Textf("该文件已从作者页面移除（#%d）", entry.id).
+					Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(1), s.Ellipsis("…"))
 				continue
 			}
-			ui.Column(c).FillWidth().Gap(1).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, entry.file.Name).FontSize(11).MaxLines(1).Ellipsis("…")
+			ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(entry.file.Name).Style(s.FontSize(11), s.MaxLines(1), s.Ellipsis("…"))
 					if entry.file.Archived {
-						chip(c, "已归档", toneWarning,
+						chip("已归档", toneWarning,
 							"作者已把这个文件归档，页面不再提供下载，但它仍是本机安装的那个。")
 					}
 				})
 				if line := installedFileLine(entry.file); line != "" {
-					ui.Text(c, line).FontSize(11).TextColor(t.TextMuted).
-						MaxLines(2).Ellipsis("…")
+					ui.Text(line).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.Ellipsis("…"))
 				}
 			})
 		}

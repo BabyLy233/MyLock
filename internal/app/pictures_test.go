@@ -7,15 +7,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/config"
 )
 
 // cardStubApp is a mods page of one mod with both picture sizes recorded, and
 // a picture cache that answers with a 530×424 one -- the size the site
 // publishes a card-sized picture at.
-func cardStubApp(t *testing.T, layout string) (*app, *ui.Tester) {
+func cardStubApp(t *testing.T, layout string) (*app, *testUI) {
 	t.Helper()
 	a, install, profile, _ := profileApp(t)
 	addMod(t, profile, "111", "a.vpk")
@@ -29,7 +27,7 @@ func cardStubApp(t *testing.T, layout string) (*app, *ui.Tester) {
 	tt.Frame()
 	tt.Frame()
 	settled(t, a.thumbnails)
-	return a, &tt
+	return a, tt
 }
 
 // askedFor reports whether the cache was asked for the picture at the room a
@@ -122,7 +120,7 @@ func (s *siteStub) count(url string) int {
 
 // smallOnlyApp is a mods page whose library predates the larger picture: its
 // mod has only the 220-wide address, in the shape the site publishes.
-func smallOnlyApp(t *testing.T, missingLarge bool) (*app, *siteStub, string, string, ui.Tester) {
+func smallOnlyApp(t *testing.T, missingLarge bool) (*app, *siteStub, string, string, *testUI) {
 	t.Helper()
 	small := "https://images.gamebanana.com/img/ss/mods/220-90_abc.jpg"
 	large := largePictureAddress(small)
@@ -213,7 +211,7 @@ func TestARecordedPictureWinsOverADerivedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.install, a.mods = install, mods
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	tt.Frame()
 	tt.Frame()
 	settled(t, a.thumbnails)

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -277,6 +278,7 @@ func (a *app) saveProfiles(profiles []config.Profile) error {
 func (a *app) openProfiles() {
 	a.profilesOpen = true
 	a.newProfileOpen = false
+	a.invalidate()
 	a.syncProfiles()
 }
 
@@ -660,40 +662,44 @@ func (a *app) deleteProfile(folder string) {
 
 // profilesDialog is the manager: the profiles there are, which is in use, and
 // what can be done to each.
-func (a *app) profilesDialog(c *ui.Context) {
+func (a *app) profilesDialog() {
 	if !a.profilesOpen {
 		return
 	}
-	t := c.Theme()
+
 	ps := a.profileStateNow()
 	rows := a.profileRows()
 	// As tall as the rows need, up to the point where a long list scrolls
 	// rather than making the dialog taller than the window.
 	height := min(float32(360), 24+float32(len(rows))*64)
-	ui.Modal(c, &a.profilesOpen, func() {
-		dialogPanel(c, 560, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconMods()).Size(17, 17).TextColor(t.Accent)
-				ui.Text(c, "配置档").FontSize(18).Bold()
-			})
-			ui.Text(c, "每个配置档有自己的模组清单和文件。切换会改写游戏的搜索路径，游戏运行中不能切换。").
-				FontSize(12).TextColor(t.TextMuted)
-			if ps.err != "" {
-				ui.Text(c, ps.err).FontSize(12).TextColor(t.Danger)
+	open := bindValue(a, &a.profilesOpen, true)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Width(560), style.Padding(20), style.Gap(12), style.Radius(16))
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconMods()).Style(style.Width(17), style.Height(17), style.TextColor(style.Palette.Accent))
+			ui.Text("配置档").Style(style.FontSize(18), style.FontWeight(style.Bold))
+		})
+		ui.Text("每个配置档有自己的模组清单和文件。切换会改写游戏的搜索路径，游戏运行中不能切换。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		if ps.err != "" {
+			ui.Text(ps.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+		}
+		ui.ScrollView().Style(style.Height(height), style.Gap(6)).Children(func() {
+			for _, row := range rows {
+				a.profileRow(row, ps.busy)
 			}
-			ui.Scroll(c).Height(height).Gap(6).Children(func() {
-				for _, row := range rows {
-					a.profileRow(c, row, ps.busy)
-				}
+		})
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Button("新建配置档").Disabled(ps.busy).OnClick(func() {
+				a.newProfileName, a.newProfileDesc = "", ""
+				a.newProfileOpen = true
+				a.invalidate()
 			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Button(c, "新建配置档").Disabled(ps.busy).OnClick(func() {
-					a.newProfileName, a.newProfileDesc = "", ""
-					a.newProfileOpen = true
-				})
-				ui.Button(c, "从目录同步").Disabled(ps.busy).OnClick(a.syncProfiles)
-				ui.Spacer(c)
-				ui.Button(c, "关闭").OnClick(func() { a.profilesOpen = false })
+			ui.Button("从目录同步").Disabled(ps.busy).OnClick(a.syncProfiles)
+			ui.Spacer()
+			ui.Button("关闭").OnClick(func() {
+				a.profilesOpen = false
+				a.invalidate()
 			})
 		})
 	})
@@ -701,83 +707,98 @@ func (a *app) profilesDialog(c *ui.Context) {
 
 // profileRow is one profile in the manager: what it is, and the two things that
 // can be done to it.
-func (a *app) profileRow(c *ui.Context, row profileRow, busy bool) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(10, 12).Gap(8).AlignItems(ui.Center).
-		Background(t.Background).Border(1, t.Border).Radius(10).Children(func() {
-		ui.Column(c).Fill().Gap(2).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, row.name).Bold()
+func (a *app) profileRow(row profileRow, busy bool) {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.
+		Background), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border), style.Radius(10)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(2)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text(row.name).Style(style.FontWeight(style.Bold))
 				switch {
 				case row.current:
-					chip(c, "使用中", toneSuccess, "")
+					chip("使用中", toneSuccess, "")
 				case !row.present:
-					chip(c, "目录不存在", toneDanger, "")
+					chip("目录不存在", toneDanger, "")
 				}
 			})
-			ui.Text(c, row.detail).FontSize(12).TextColor(t.TextMuted).Selectable()
+			ui.Text(row.detail).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted)).Selectable()
 			if !row.lastUsed.IsZero() {
-				ui.Text(c, "最后使用 "+row.lastUsed.Format("2006-01-02 15:04")).
-					FontSize(12).TextColor(t.TextMuted)
+				ui.Text("最后使用 "+row.lastUsed.Format("2006-01-02 15:04")).
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if !row.current {
-			ui.Button(c, "使用").Disabled(busy).OnClick(func() { a.switchProfile(row.folder) })
+			ui.Button("使用").Disabled(busy).OnClick(func() { a.switchProfile(row.folder) })
 		}
 		if !row.isDefault {
-			ui.Button(c, "删除").Disabled(busy).OnClick(func() { a.profileDeleteAsk = row.folder })
+			ui.Button("删除").Disabled(busy).OnClick(func() {
+				a.profileDeleteAsk = row.folder
+				a.invalidate()
+			})
 		}
 	})
 }
 
 // newProfileDialog asks for a name and a description, and creates the profile
 // without switching to it.
-func (a *app) newProfileDialog(c *ui.Context) {
+func (a *app) newProfileDialog() {
 	if !a.newProfileOpen {
 		return
 	}
-	t := c.Theme()
+
+	open := bindValue(a, &a.newProfileOpen, true)
+	nameSig := bindValue(a, &a.newProfileName, false)
+	descSig := bindValue(a, &a.newProfileDesc, false)
 	create := func() {
-		name, description := a.newProfileName, a.newProfileDesc
+		name, description := nameSig.Peek(), descSig.Peek()
 		a.newProfileOpen = false
+		a.invalidate()
 		a.createProfile(name, description)
 	}
-	ui.Modal(c, &a.newProfileOpen, func() {
-		dialogPanel(c, 440, func() {
-			ui.Text(c, "新建配置档").FontSize(18).Bold()
-			ui.Text(c, "新配置档是空的，模组要重新安装。").FontSize(12).TextColor(t.TextMuted)
-			ui.Field(c, "名称", func() {
-				ui.TextInput(c, &a.newProfileName).Placeholder("例如：测试服").OnSubmit(create)
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(style.Width(440), style.Padding(20), style.Gap(12), style.Radius(16))
+		ui.Text("新建配置档").Style(style.FontSize(18), style.FontWeight(style.Bold))
+		ui.Text("新配置档是空的，模组要重新安装。").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		ui.Field("名称", func() {
+			ui.TextInput(nameSig).Placeholder("例如：测试服").OnSubmit(create)
+		})
+		ui.Field("描述", func() {
+			ui.TextInput(descSig).Placeholder("可以留空")
+		})
+		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+			ui.Button("取消").OnClick(func() {
+				a.newProfileOpen = false
+				a.invalidate()
 			})
-			ui.Field(c, "描述", func() {
-				ui.TextInput(c, &a.newProfileDesc).Placeholder("可以留空")
-			})
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").OnClick(func() { a.newProfileOpen = false })
-				ui.PrimaryButton(c, "创建").OnClick(create)
-			})
+			ui.PrimaryButton("创建").OnClick(create)
 		})
 	})
 }
 
 // profileDeleteDialog asks before a profile's files go, which cannot be
 // undone. It is drawn only while a row has asked for it.
-func (a *app) profileDeleteDialog(c *ui.Context) {
+func (a *app) profileDeleteDialog() {
 	if a.profileDeleteAsk == "" {
 		return
 	}
 	folder := a.profileDeleteAsk
 	ps := a.profileStateNow()
 	name := profileDisplayName(folder, ps.profiles)
-	open := true
-	switch ui.AlertDialog(c, &open, "删除配置档“"+name+"”？",
-		"这个配置档里的模组文件会一起删掉，不能撤销。", "取消", "确认删除") {
-	case 0, ui.AlertDismissed:
-		a.profileDeleteAsk = ""
-	case 1:
-		a.profileDeleteAsk = ""
-		a.profilesOpen = false
-		a.deleteProfile(folder)
-	}
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v && a.profileDeleteAsk != "" {
+			a.profileDeleteAsk = ""
+			a.invalidate()
+		}
+	})
+	ui.AlertDialog(open, "删除配置档“"+name+"”？",
+		"这个配置档里的模组文件会一起删掉，不能撤销。",
+		ui.AlertButton{Label: "取消"},
+		ui.AlertButton{Label: "确认删除", Destructive: true, OnClick: func() {
+			a.profileDeleteAsk = ""
+			a.profilesOpen = false
+			a.deleteProfile(folder)
+		}},
+	)
 }

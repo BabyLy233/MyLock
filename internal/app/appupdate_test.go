@@ -3,8 +3,6 @@ package app
 import (
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // A build that cannot replace itself says so, and does not offer a button that
@@ -12,7 +10,7 @@ import (
 func TestSettingsSaysWhenTheAppCannotUpdateItself(t *testing.T) {
 	a := newApp()
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 1000)
+	tt := newTestUI(a, 1280, 1000)
 
 	for _, want := range []string{
 		"应用更新",
@@ -45,7 +43,7 @@ func TestSettingsDrivesTheAppUpdater(t *testing.T) {
 		LastCheck:             func() time.Time { return last },
 	}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 1000)
+	tt := newTestUI(a, 1280, 1000)
 
 	for _, want := range []string{
 		"应用更新",

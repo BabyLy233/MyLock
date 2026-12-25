@@ -6,14 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/game"
 )
 
 // launchable is a game with one mod in it, set up to load it, and a Steam to
 // hand it to. It is the state both launches are tried from.
-func launchable(t *testing.T) (*app, *game.Install, ui.Tester) {
+func launchable(t *testing.T) (*app, *game.Install, *testUI) {
 	t.Helper()
 	a := newApp()
 	install, profile := fakeGame(t)
@@ -35,7 +33,7 @@ func launchable(t *testing.T) (*app, *game.Install, ui.Tester) {
 }
 
 // launch clicks the launch button and waits for what it started.
-func launch(t *testing.T, a *app, tt ui.Tester, button string) {
+func launch(t *testing.T, a *app, tt *testUI, button string) {
 	t.Helper()
 	if err := tt.Click(button); err != nil {
 		t.Fatal(err)

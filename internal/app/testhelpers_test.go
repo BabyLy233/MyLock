@@ -66,14 +66,14 @@ func settingsPath(t *testing.T, a *app) string {
 // scrollSettingsTo scrolls the settings page until text is inside the window.
 // The page scrolls, and a test clicks as a user would, so a section below the
 // fold has to be brought up first.
-func scrollSettingsTo(t *testing.T, tt *ui.Tester, text string) {
+func scrollSettingsTo(t *testing.T, tt *testUI, text string) {
 	t.Helper()
 	for range 10 {
 		tt.Frame()
 		if r, ok := tt.Find(text); ok && r.Y >= 0 && r.Y+r.H <= 800 {
 			return
 		}
-		tt.Scroll(640, 400, 0, 200)
+		tt.Scroll(ui.Point{X: 640, Y: 400}, 0, 200)
 	}
 	t.Fatalf("%q could not be scrolled into view", text)
 }
@@ -92,7 +92,7 @@ func startApp(t *testing.T, a *app) {
 // Choosing a page in the sidebar pushes it, and the router shows it.
 func TestSidebarNavigates(t *testing.T) {
 	a := newApp()
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("设置"); err != nil {
 		t.Fatal(err)
@@ -161,28 +161,31 @@ func addMod(t *testing.T, p addons.Profile, id, original string) {
 
 // chooseMenu clicks the popover button named button and chooses the item from
 // the menu it opens, as a user does with the mods page's 视图 and 更多 menus.
-func chooseMenu(t *testing.T, tt *ui.Tester, button string, item ...string) {
+func chooseMenu(t *testing.T, tt *testUI, button string, item ...string) {
 	t.Helper()
 	if err := tt.Click(button); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if err := tt.ChooseMenuItem(item...); err != nil {
-		t.Fatalf("%s > %v: %v", button, item, err)
+		// Drawn menus are elements in the view, not system menus.
+		if err2 := tt.Click(item[len(item)-1]); err2 != nil {
+			t.Fatalf("%s > %v: %v", button, item, err)
+		}
 	}
 	tt.Frame()
 }
 
 // show points the app at an installation and has it read the profile, which is
 // what finding the game does before the window shows anything.
-func show(t *testing.T, a *app, install *game.Install, p addons.Profile) ui.Tester {
+func show(t *testing.T, a *app, install *game.Install, p addons.Profile) *testUI {
 	t.Helper()
 	mods, err := p.Read()
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.install, a.mods = install, mods
-	return *ui.NewTester(a.view, 1280, 800)
+	return newTestUI(a, 1280, 800)
 }
 
 // An enabled mod is shown with the number the game loads it at, which is what
@@ -269,7 +272,7 @@ func TestApplyingWritesTheSearchPaths(t *testing.T) {
 	install, _ := fakeGame(t)
 	a.install = install
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("应用模组路径"); err != nil {
 		t.Fatal(err)
@@ -440,7 +443,7 @@ func TestUsePathRejectsADirectoryThatIsNotDeadlock(t *testing.T) {
 	settingsPath(t, a)
 	a.pathInput = t.TempDir()
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("使用此目录"); err != nil {
 		t.Fatal(err)
@@ -461,7 +464,7 @@ func TestUsePathAcceptsADeadlockDirectory(t *testing.T) {
 	gamePath := deadlockDir(t)
 	a.pathInput = gamePath
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("使用此目录"); err != nil {
 		t.Fatal(err)
@@ -493,7 +496,7 @@ func TestUsePathRefusesAnEmptyField(t *testing.T) {
 	settingsPath(t, a)
 	a.pathInput = "   "
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("使用此目录"); err != nil {
 		t.Fatal(err)
@@ -515,7 +518,7 @@ func TestDetectDropsThePinnedDirectory(t *testing.T) {
 	a.pathInput = gamePath
 	a.install = &game.Install{GamePath: gamePath}
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("重新检测"); err != nil {
 		t.Fatal(err)
@@ -583,7 +586,7 @@ func TestClearingThePictureCacheEmptiesIt(t *testing.T) {
 	}
 	a.useImageCache(cache)
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	scrollSettingsTo(t, tt, "清除缓存")
 	if err := tt.Click("清除缓存"); err != nil {
@@ -607,7 +610,7 @@ func TestChoosingAnAppearanceRemembersIt(t *testing.T) {
 	path := settingsPath(t, a)
 	a.pinned = "/games/Deadlock"
 	a.router.Push("/settings")
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 
 	if err := tt.Click("深色"); err != nil {
 		t.Fatal(err)
@@ -667,4 +670,16 @@ func TestThemeSource(t *testing.T) {
 			}
 		})
 	}
+}
+
+type testUI struct {
+	*ui.Tester
+}
+
+func newTestUI(a *app, w, h float32) *testUI {
+	return newTestUIView(a.view, w, h)
+}
+
+func newTestUIView(view func(), w, h float32) *testUI {
+	return &testUI{Tester: ui.NewTester(view, w, h)}
 }

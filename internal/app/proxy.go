@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/proxy"
@@ -176,84 +177,87 @@ func (a *app) testProxy() {
 // proxySection shows and edits the proxy the app's requests go through. It is
 // the same setting for the catalogue, the pictures and the archives: a proxy
 // that can reach GameBanana is what makes all three work.
-func (a *app) proxySection(c *ui.Context) {
-	t := c.Theme()
-	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconGlobe()).Size(15, 15).TextColor(t.TextMuted)
-			ui.Text(c, "网络代理").FontSize(15).Bold()
+func (a *app) proxySection() {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	panel(t).Style(s.Width(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconGlobe()).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
+			ui.Text("网络代理").Style(s.FontSize(15), s.FontWeight(s.Bold))
 		})
-		ui.Text(c, "商店请求、图片和模组下载都通过代理服务器。关闭时跟随系统的代理环境变量（如果有）。应用自身的更新不受此设置影响。").
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text("商店请求、图片和模组下载都通过代理服务器。关闭时跟随系统的代理环境变量（如果有）。应用自身的更新不受此设置影响。").
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Switch(c, &a.proxyEnabled).
+		enabled := bindValue(a, &a.proxyEnabled, true)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Switch(enabled, "").
 				Label("启用代理").
 				OnChange(func() {
 					a.proxyErr = ""
 					a.proxyNotice = ""
+					a.invalidate()
 				})
-			ui.Text(c, "启用代理").FontSize(13)
+			ui.Text("启用代理").Style(s.FontSize(13))
 		})
 
 		// The fields and the buttons below the switch stay on the page when
 		// the proxy is off: turning it off is saved with the same button, and
 		// the fields are kept for turning it back on.
 		if a.proxyEnabled {
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.End).Children(func() {
-				ui.Field(c, "协议", func() {
-					ui.Row(c).Children(func() {
-						// A local copy, which the control writes the chosen
-						// index into before its notice runs.
-						chosen := max(slices.Index(proxyProtocols, a.proxyProtocol), 0)
-						ui.Segmented(c, &chosen, proxyProtocolLabels...).OnChange(func() {
-							a.proxyProtocol = proxyProtocols[chosen]
+			ui.Row().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.End)).Children(func() {
+				ui.Field("协议", func() {
+					ui.Row().Children(func() {
+						chosen := ui.NewSignal(max(slices.Index(proxyProtocols, a.proxyProtocol), 0))
+						ui.Segmented(chosen, proxyProtocolLabels...).OnChange(func() {
+							a.proxyProtocol = proxyProtocols[chosen.Peek()]
+							a.invalidate()
 						})
 					})
-				}).Width(220)
-				ui.Field(c, "服务器", func() {
-					ui.TextInput(c, &a.proxyHost).Fill().Placeholder("127.0.0.1")
-				}).Grow(1)
-				ui.Field(c, "端口", func() {
-					ui.TextInput(c, &a.proxyPort).Fill().Placeholder("8080")
-				}).Width(110)
+				}).Style(s.Width(220))
+				ui.Field("服务器", func() {
+					ui.TextInput(bindValue(a, &a.proxyHost, false)).Placeholder("127.0.0.1").Style(s.Width(s.Fill), s.Height(s.Fill))
+				}).Style(s.Grow(1))
+				ui.Field("端口", func() {
+					ui.TextInput(bindValue(a, &a.proxyPort, false)).Placeholder("8080").Style(s.Width(s.Fill), s.Height(s.Fill))
+				}).Style(s.Width(110))
 			})
 
-			ui.Checkbox(c, &a.proxyAuth, "代理需要用户名和密码")
+			auth := bindValue(a, &a.proxyAuth, true)
+			ui.Checkbox(auth, "代理需要用户名和密码")
 			if a.proxyAuth {
-				ui.Row(c).FillWidth().Gap(12).Children(func() {
-					ui.Field(c, "用户名", func() {
-						ui.TextInput(c, &a.proxyUsername).Fill()
-					}).Grow(1)
-					ui.Field(c, "密码", func() {
-						ui.TextInput(c, &a.proxyPassword).Fill().Password()
-					}).Grow(1)
+				ui.Row().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
+					ui.Field("用户名", func() {
+						ui.TextInput(bindValue(a, &a.proxyUsername, false)).Style(s.Width(s.Fill), s.Height(s.Fill))
+					}).Style(s.Grow(1))
+					ui.Field("密码", func() {
+						ui.TextInput(bindValue(a, &a.proxyPassword, false)).Password(true).Style(s.Width(s.Fill), s.Height(s.Fill))
+					}).Style(s.Grow(1))
 				})
 			}
 
-			ui.Field(c, "不走代理的主机", func() {
-				ui.TextInput(c, &a.proxyNoProxy).Fill().
-					Placeholder("localhost, 127.0.0.1, .local")
+			ui.Field("不走代理的主机", func() {
+				ui.TextInput(bindValue(a, &a.proxyNoProxy, false)).
+					Placeholder("localhost, 127.0.0.1, .local").Style(s.Width(s.Fill), s.Height(s.Fill))
 			}).Description("用逗号分隔，支持域名、IP 和 CIDR；这些地址直接连接。")
 		}
 
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c, "测试连接").
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button("测试连接").
 				Disabled(!a.proxyEnabled || a.proxyTesting).
 				OnClick(a.testProxy)
-			ui.Button(c, "保存设置").OnClick(a.saveProxy)
+			ui.Button("保存设置").OnClick(a.saveProxy)
 		})
 
 		switch {
 		case a.proxyTesting:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "正在通过代理连接 GameBanana…").FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在通过代理连接 GameBanana…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
 		case a.proxyErr != "":
-			ui.Text(c, a.proxyErr).FontSize(12).TextColor(t.Danger)
+			ui.Text(a.proxyErr).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		case a.proxyNotice != "":
-			ui.Text(c, a.proxyNotice).FontSize(12).TextColor(t.Success)
+			ui.Text(a.proxyNotice).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
 		}
 	})
 }

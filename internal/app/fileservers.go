@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/gb"
@@ -234,59 +235,57 @@ func fileserverSelection(s state) string {
 // fileserverSection shows which server downloads go through, and lets the user
 // choose another. The list is read when the section first shows, not at start,
 // so a run that never opens the settings page does not ask for it.
-func (a *app) fileserverSection(c *ui.Context, s state) {
+func (a *app) fileserverSection(s state) {
+	c := ui.Current()
 	a.maybeLoadFileservers()
-	t := c.Theme()
-	// A local copy, which the radios write the chosen value into before their
-	// notice runs: what was chosen is what the control left here, not what the
-	// app held when the frame was built.
-	preference := fileserverSelection(s)
+	t := ui.Untrack(c.Theme)
+	preference := ui.NewSignal(fileserverSelection(s))
 
-	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconGlobe()).Size(15, 15).TextColor(t.TextMuted)
-			ui.Text(c, "下载路由").FontSize(15).Bold()
+	panel(t).Style(style.Width(style.Fill), style.Padding(16), style.Gap(10)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(iconGlobe()).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.TextMuted))
+			ui.Text("下载路由").Style(style.FontSize(15), style.FontWeight(style.Bold))
 		})
-		ui.Text(c, "下载模组时用哪台 GameBanana 文件服务器。默认走 GameBanana 自己给的地址；自动选最近一小时吞吐量最高的一台；也可以指定一台。").
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text("下载模组时用哪台 GameBanana 文件服务器。默认走 GameBanana 自己给的地址；自动选最近一小时吞吐量最高的一台；也可以指定一台。").
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 
-		ui.RadioGroup(c, func() {
-			ui.Radio(c, &preference, gb.PreferenceDefault, "默认：GameBanana 的标准下载地址").
-				OnChange(func() { a.setFileserverPreference(preference) })
-			ui.Radio(c, &preference, gb.PreferenceAuto, "自动：吞吐量最高的可用服务器").
-				OnChange(func() { a.setFileserverPreference(preference) })
+		ui.RadioGroup(func() {
+			ui.Radio(preference, gb.PreferenceDefault, "默认：GameBanana 的标准下载地址").
+				OnChange(func() { a.setFileserverPreference(preference.Peek()) })
+			ui.Radio(preference, gb.PreferenceAuto, "自动：吞吐量最高的可用服务器").
+				OnChange(func() { a.setFileserverPreference(preference.Peek()) })
 			if len(s.fileservers) > 0 {
-				ui.Text(c, "可用服务器").FontSize(12).TextColor(t.TextMuted)
+				ui.Text("可用服务器").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 				// A grid of cards rather than a row each: there can be more
 				// than twenty, and a card carries the same naming and numbers
 				// in a third of the height.
-				ui.Grid(c).Columns(2).Gap(8).Children(func() {
+				ui.Box().Style(style.Columns(style.Repeat(2, style.Fr(1))), style.Gap(8)).Children(func() {
 					for _, server := range s.fileservers {
-						a.fileserverCard(c, &preference, server, s.fileserverLatency)
+						a.fileserverCard(preference, server, s.fileserverLatency)
 					}
 				})
 			}
 		}).Label("下载路由")
 
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Button(c, "刷新列表").
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Button("刷新列表").
 				Disabled(s.fileserversBusy).
 				OnClick(func() { a.loadFileservers(true) })
-			ui.Button(c, "测试服务器").
+			ui.Button("测试服务器").
 				Disabled(s.probingFileservers || len(s.fileservers) == 0).
 				OnClick(a.testFileservers)
 		})
 
 		switch {
 		case s.fileserversBusy:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "正在读取服务器列表…").FontSize(12).TextColor(t.TextMuted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在读取服务器列表…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
 		case s.fileserversErr != "":
-			ui.Text(c, "读不到服务器列表："+s.fileserversErr).FontSize(12).TextColor(t.Danger)
+			ui.Text("读不到服务器列表："+s.fileserversErr).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		case s.probingFileservers:
-			ui.Text(c, "正在测试服务器…").FontSize(12).TextColor(t.TextMuted)
+			ui.Text("正在测试服务器…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 	})
 }
@@ -294,47 +293,47 @@ func (a *app) fileserverSection(c *ui.Context, s state) {
 // fileserverCard is one server in the settings grid: a state dot, its name,
 // and what it is doing. The card itself is the radio, so choosing a server is
 // clicking anywhere on it.
-func (a *app) fileserverCard(c *ui.Context, preference *string, server gb.Fileserver, latencies map[string]int64) {
-	t := c.Theme()
-	selected := *preference == server.ID
-	background, border := t.Background, t.Border
+func (a *app) fileserverCard(preference *ui.Signal[string], server gb.Fileserver, latencies map[string]int64) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	selected := preference.Peek() == server.ID
+	cardStyle := []style.Attr{
+		style.Padding(t.Space(2.5)), style.Gap(t.Space(1.5)), style.Align(style.Center),
+		style.Background(style.Palette.Background), style.Radius(10),
+		style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+		style.Hover(style.Background(style.Palette.SurfaceHover)),
+		quickTransition,
+	}
 	if selected {
-		// Tinted rather than filled: the card keeps its place in the grid while
-		// saying it is the one chosen.
-		background = accentSoft(t)
-		border = t.Accent
+		cardStyle = append(cardStyle, style.Background(accentSoft(t)), style.BorderColor(style.Palette.Accent))
 	}
-
-	card := ui.RadioBase(c, preference, server.ID).
-		Padding(t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).
-		Background(background).Radius(10).Border(1, border)
-	if card.Hovered() && !selected {
-		card.Background(t.SurfaceHover)
-	}
-	card.Transition(quickTransition)
+	card := ui.RadioBase(preference, server.ID).Style(cardStyle...)
 	card.Children(func() {
-		ui.Box(c).Size(t.Space(2), t.Space(2)).Radius(t.Space(1)).
-			Background(fileserverStateColor(t, server.State))
-		ui.Column(c).Grow(1).Gap(1).Children(func() {
+		ui.Box().Style(style.Width(t.Space(2)), style.Height(t.Space(2)), style.Radius(t.Space(1)), style.Background(fileserverStateColor(t, server.State)))
+		ui.Column().Style(style.Grow(1), style.Gap(1)).Children(func() {
 			latencyMs, measured := latencies[server.ID]
-			ui.Text(c, server.Name).Bold().FontSize(13).MaxLines(1).Ellipsis("…")
-			ui.Text(c, fileserverDetail(server, latencyMs, measured)).
-				FontSize(11).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+			ui.Text(server.Name).Style(style.FontWeight(style.Bold), style.FontSize(13), style.MaxLines(1), style.Ellipsis("…"))
+			ui.Text(fileserverDetail(server, latencyMs, measured)).
+				Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1), style.Ellipsis("…"))
 		})
 	})
-	// The radio has no look of its own, so the keyboard's place in the group is
-	// drawn here.
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if card.FocusVisible() {
-			p.FocusRing(r, [4]float32{t.Radius, t.Radius, t.Radius, t.Radius})
+		if ui.Untrack(card.FocusVisible) {
+			p.FocusRing(r, t.Radius)
 		}
 	})
-	card.OnChange(func() { a.setFileserverPreference(*preference) })
+	ui.Effect(func() {
+		card.FocusVisible()
+		card.Repaint()
+	})
+	card.OnChange(func() {
+		a.setFileserverPreference(preference.Peek())
+	})
 }
 
 // fileserverStateColor is the dot beside a server's name: what is up is green,
 // what is down red, and what is gone gray.
-func fileserverStateColor(t *ui.Theme, state string) ui.Color {
+func fileserverStateColor(t *ui.Theme, state string) style.Color {
 	switch state {
 	case gb.FileserverUp:
 		return t.Success

@@ -81,21 +81,26 @@ proxy    ──> about
 
 ## 线程模型
 
-Mygo 的界面在主线程上构建，`app.view` 会在每次需要新帧时、每个事件之后重建
-整棵 UI 树。由此得到两条硬性规则：
+Mygo 1.0 的 `ui` 是保留式引擎：`app.view` 只在窗口挂载时运行一次，内部以
+`ui.DynamicOn` 监听 `app.rev`。状态改变后调用 `app.invalidate`，经
+`ui.Context.Post` 在主线程递增 `app.rev`，重建当前视图树。由此得到两条硬性
+规则：
 
-- **只有主线程读写界面状态和控件绑定。** `pathInput`、`list`、`modsGrid`、
+- **只有主线程读写界面状态和控件绑定。** `pathInput`、`modsQuery`、
   `deleteAsk`、`store` 的查询条件、分页、选中项等，都只属于主线程。
 - **耗时工作一律在协程里做。** 找游戏、读配置档、请求 GameBanana、下载、
   解包、安装、更新、图片抓取、进程轮询，都在后台协程。
 
-后台协程不能直接改界面。结果通过 `app.publish` 交回主线程，再调用
-`app.invalidate` 请求重绘。窗口尚未创建时（测试就是这样跑的），`publish`
+后台协程不能直接改界面。结果通过 `app.publish` 交回主线程，并在返回前调用
+`app.invalidate` 请求重建。窗口尚未创建时（测试就是这样跑的），`publish`
 直接同步执行。
 
 视图读取共享状态时使用**快照**：`state()`、`modsState()`、`updatesState()`、
 `store.shown` 等在一次加锁中把需要的字段复制出来，界面只在快照上作判断。
-这样一帧内看到的是同一个时间点，也避免渲染过程中持有锁。
+这样一次构建看到的是同一个时间点，也避免渲染过程中持有锁。
+
+输入控件直接绑定到组件内的 `ui.Signal`；需要跨重建保留的表单字段由
+`bindValue` 在信号和 `app` 字段之间同步。
 
 ### 锁
 

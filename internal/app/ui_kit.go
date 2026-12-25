@@ -3,162 +3,154 @@ package app
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// The motion shared by the app's own controls. Widgets animate their own
-// states; these are for the panels, rows and cards built here.
-var (
-	// quickTransition animates the colors of a hovered icon button or chip.
-	quickTransition = ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond}
-	// cardTransition lifts and tints an interactive card on hover.
-	cardTransition = ui.ElementTransition{Colors: true, Shadows: true, Duration: 160 * time.Millisecond}
-)
+// quickTransition animates color changes of hovered controls.
+var quickTransition = ui.Animate(&ui.Transition{
+	Colors:    true,
+	Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.EaseOut},
+})
 
-// panel returns a column with the app's raised surface look: a surface fill,
-// a hairline border and a soft resting shadow.
-func panel(c *ui.Context, t *ui.Theme) ui.Element {
-	return ui.Column(c).
-		Background(t.Surface).Border(1, t.Border).Radius(14).
-		Shadow(0, 1, 2, 0, shadowColor(t))
+// cardTransition lifts and tints an interactive card on hover.
+var cardTransition = ui.Animate(&ui.Transition{
+	Colors:    true,
+	Shadow:    true,
+	Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut},
+})
+
+// panel returns a raised surface column.
+func panel(t *ui.Theme) ui.Element {
+	return ui.Column().Style(
+		s.Background(t.Surface),
+		s.BorderWidth(1),
+		s.BorderColor(t.Border),
+		s.Radius(14),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)}),
+	)
 }
 
-// iconButton is a square, borderless button whose only visible face is its
-// icon. It keeps the accessible label and tooltip the text buttons it replaces
-// carried, so a click and a screen reader can still name it; the hover and
-// pressed states come from ButtonBase and the tint from the theme.
-func iconButton(c *ui.Context, icon func() *ui.SVG, label, tip string, onClick func()) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Size(30, 30).Radius(8).Center().
-		Background(ui.Transparent).
-		Label(label)
+// iconButton is a square icon-only button with an accessible name and tooltip.
+func iconButton(icon func() *ui.SVG, label, tip string, onClick func()) ui.Element {
+	b := ui.ButtonBase().Style(
+		s.Width(30), s.Height(30), s.Radius(8),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		quickTransition,
+	).Label(label)
 	if tip != "" {
 		b = b.Tooltip(tip)
 	}
 	b = b.OnClick(onClick)
-	hovered := b.Hovered()
-	if hovered {
-		b.Background(t.SurfaceHover)
-	}
-	b.Transition(quickTransition)
 	b.Children(func() {
-		color := t.TextMuted
-		if hovered {
-			color = t.Text
-		}
-		ui.Icon(c, icon()).Size(16, 16).TextColor(color)
+		ui.Icon(icon()).Style(
+			s.Width(16), s.Height(16),
+			s.TextColor(s.Palette.TextMuted),
+			s.GroupHover(s.TextColor(s.Palette.Text)),
+		)
 	})
 	return b
 }
 
-// dangerIconButton is iconButton for a destructive action: the icon and the
-// hover tint turn red so that a click that cannot be undone reads as such
-// before it is taken.
-func dangerIconButton(c *ui.Context, icon func() *ui.SVG, label, tip string, onClick func()) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c).Size(30, 30).Radius(8).Center().
-		Background(ui.Transparent).
-		Label(label)
+// dangerIconButton is iconButton for a destructive action.
+func dangerIconButton(icon func() *ui.SVG, label, tip string, onClick func()) ui.Element {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	b := ui.ButtonBase().Style(
+		s.Width(30), s.Height(30), s.Radius(8),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(t.Danger.Mix(t.Surface, 0.88))),
+		quickTransition,
+	).Label(label)
 	if tip != "" {
 		b = b.Tooltip(tip)
 	}
 	b = b.OnClick(onClick)
-	hovered := b.Hovered()
-	if hovered {
-		b.Background(t.Danger.Mix(t.Surface, 0.88))
-	}
-	b.Transition(quickTransition)
 	b.Children(func() {
-		color := t.TextMuted
-		if hovered {
-			color = t.Danger
-		}
-		ui.Icon(c, icon()).Size(16, 16).TextColor(color)
+		ui.Icon(icon()).Style(
+			s.Width(16), s.Height(16),
+			s.TextColor(s.Palette.TextMuted),
+			s.GroupHover(s.TextColor(s.Palette.Danger)),
+		)
 	})
 	return b
 }
 
-// actionIcon puts an icon before a button's label, as ui.Button("") with its
-// content built here. The callers that keep a text button add it through this
-// so that icon and label are laid out with the button's own spacing.
-func actionIcon(c *ui.Context, icon func() *ui.SVG, label string) {
-	ui.Icon(c, icon()).Size(15, 15)
-	ui.Text(c, label).SingleLine()
+// actionIcon puts an icon before a button's label.
+func actionIcon(icon func() *ui.SVG, label string) {
+	ui.Icon(icon()).Style(s.Width(15), s.Height(15))
+	ui.Text(label).Style(s.SingleLine(true))
 }
 
-// emptyState fills the room it is given with a quiet centered notice: an icon
-// in a soft accent tile, one sentence of what is missing, an optional detail
-// line and an action. Every page uses it in place of a lone grey line, so the
-// next step is always in sight.
-func emptyState(c *ui.Context, icon func() *ui.SVG, title, detail string, action func()) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Grow(1).Center().AlignItems(ui.Center).Gap(8).Padding(24).
-		Children(func() {
-			if icon != nil {
-				ui.Box(c).Size(44, 44).Radius(12).Background(accentSoft(t)).Center().
-					Children(func() {
-						ui.Icon(c, icon()).Size(21, 21).TextColor(t.Accent)
-					})
-			}
-			ui.Text(c, title).FontSize(14).Bold().TextAlign(ui.Center)
-			if detail != "" {
-				ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted).
-					TextAlign(ui.Center).MaxWidth(520)
-			}
-			if action != nil {
-				action()
-			}
-		})
-}
-
-// compactEmpty is the inline version of emptyState for a panel that sits among
-// other content rather than taking a whole page: left aligned, no grow.
-func compactEmpty(c *ui.Context, icon func() *ui.SVG, title, detail string) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(14).Gap(10).AlignItems(ui.Center).
-		Background(t.Background).Border(1, t.Border).Radius(12).
-		Children(func() {
-			if icon != nil {
-				ui.Box(c).Size(32, 32).Radius(9).Background(accentSoft(t)).Center().Shrink(0).
-					Children(func() {
-						ui.Icon(c, icon()).Size(16, 16).TextColor(t.Accent)
-					})
-			}
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(13).Bold()
-				if detail != "" {
-					ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
-				}
+// emptyState fills the room with a centered notice and optional action.
+func emptyState(icon func() *ui.SVG, title, detail string, action func()) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	ui.Column().Style(
+		s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center),
+		s.Gap(8), s.Padding(24),
+	).Children(func() {
+		if icon != nil {
+			ui.Box().Style(
+				s.Width(44), s.Height(44), s.Radius(12),
+				s.Background(accentSoft(t)), s.Align(s.Center), s.Justify(s.Center),
+			).Children(func() {
+				ui.Icon(icon()).Style(s.Width(21), s.Height(21), s.TextColor(s.Palette.Accent))
 			})
-		})
+		}
+		ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextAlign(s.Center))
+		if detail != "" {
+			ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.MaxWidth(520))
+		}
+		if action != nil {
+			action()
+		}
+	})
 }
 
-// sectionPanel wraps a settings section in the shared raised panel with the
-// same title/subtitle rhythm every page uses.
-func sectionPanel(c *ui.Context, title, description string, body func()) {
-	t := c.Theme()
-	panel(c, t).FillWidth().Padding(18).Gap(10).Children(func() {
-		ui.Text(c, title).FontSize(15).Bold()
+// compactEmpty is the inline, left-aligned form of emptyState.
+func compactEmpty(icon func() *ui.SVG, title, detail string) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	ui.Row().Style(
+		s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Align(s.Center),
+		s.Background(s.Palette.Background), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border), s.Radius(12),
+	).Children(func() {
+		if icon != nil {
+			ui.Box().Style(
+				s.Width(32), s.Height(32), s.Radius(9),
+				s.Background(accentSoft(t)), s.Align(s.Center),
+				s.Justify(s.Center), s.NoShrink(true),
+			).Children(func() {
+				ui.Icon(icon()).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
+			})
+		}
+		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold))
+			if detail != "" {
+				ui.Text(detail).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+	})
+}
+
+// sectionPanel wraps a settings section in the shared raised panel.
+func sectionPanel(title, description string, body func()) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	panel(t).Style(s.Width(s.Fill), s.Padding(18), s.Gap(10)).Children(func() {
+		ui.Text(title).Style(s.FontSize(15), s.FontWeight(s.Bold))
 		if description != "" {
-			ui.Text(c, description).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(description).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		}
 		body()
 	})
 }
 
-// dividerLine is the hairline that separates blocks inside a panel.
-func dividerLine(c *ui.Context) {
-	t := c.Theme()
-	ui.Box(c).FillWidth().Height(1).Background(t.Border)
-}
-
-// dialogPanel is the card every content-bearing Modal dialog sits in: a raised
-// surface with generous padding, rounded corners and a modal shadow. The Modal
-// itself only dims the window and centers what it is given; without this the
-// content floats on the dimmed page.
-func dialogPanel(c *ui.Context, width float32, fn func()) {
-	t := c.Theme()
-	ui.Column(c).Width(width).Padding(20).Gap(12).
-		Background(t.Surface).Border(1, t.Border).Radius(16).
-		Shadow(0, 18, 48, 0, modalShadowColor(t)).Children(fn)
+func dividerLine() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 }

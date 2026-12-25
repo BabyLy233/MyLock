@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +20,7 @@ const (
 
 // chipColor is the color a tone is drawn in, for its text and for the tint of
 // its background.
-func chipColor(t *ui.Theme, tone string) ui.Color {
+func chipColor(t *ui.Theme, tone string) style.Color {
 	if tone == toneWarning {
 		return t.Warning
 	}
@@ -41,17 +42,15 @@ func chipLabel(text string) string {
 // the label, becomes the tooltip -- on the label as well as on the chip, so it
 // is read whether the pointer rests on the text or on the padding around it,
 // and assistive technology reads it with the name.
-func chip(c *ui.Context, text, tone, detail string) ui.Element {
-	t := c.Theme()
+func chip(text, tone, detail string) ui.Element {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	text = chipLabel(text)
 	color := chipColor(t, tone)
 	described := detail != "" && detail != text
-	e := ui.Row(c).Padding(4, 10).Radius(999).
-		Background(color.Mix(t.Surface, 0.88)).
-		AlignItems(ui.Center).
+	e := ui.Row().Style(style.Padding(4, 10), style.Radius(999), style.Background(color.Mix(t.Surface, 0.88)), style.Align(style.Center)).
 		Children(func() {
-			label := ui.Text(c, text).FontSize(11).Bold().TextColor(color).
-				MaxLines(1).Ellipsis("…")
+			label := ui.Text(text).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(color), style.MaxLines(1), style.Ellipsis("…"))
 			if described {
 				label.Tooltip(detail)
 			}
@@ -84,7 +83,8 @@ const statusBarHeight = 52
 // on purpose, and finally the plain count. The first of those that applies is
 // the one chip beside the summary; the summary itself is always there, so the
 // bar never goes blank.
-func (a *app) modsStatusChips(c *ui.Context, s state, mods modsState, profiles profileState, ups updatesState, updates int) []statusChip {
+func (a *app) modsStatusChips(s state, mods modsState, profiles profileState, ups updatesState, updates int) []statusChip {
+	c := ui.Current()
 	enabled := enabledCount(mods.list)
 	var primary *statusChip
 	set := func(text, tone, detail string) {
@@ -155,7 +155,7 @@ func (a *app) modsStatusChips(c *ui.Context, s state, mods modsState, profiles p
 	// The summary stands beside whatever the bar is reporting while there is
 	// room for two: at a narrow window the state worth reading is the one that
 	// keeps its room, and the count is what a glance can live without.
-	width, _ := c.Size()
+	width := ui.Untrack(func() float32 { return c.Size().Get().Width })
 	if primary == nil || width >= 900 {
 		chips = append(chips, statusChip{
 			text: fmt.Sprintf("%d 个模组 · %d 个已启用", len(mods.list), enabled),
@@ -169,22 +169,23 @@ func (a *app) modsStatusChips(c *ui.Context, s state, mods modsState, profiles p
 // where the page's main action belongs, and the chips on the right. It is the
 // same height with or without a chip to report, which is what keeps the list
 // from moving under the pointer every time a warning appears.
-func (a *app) statusBar(c *ui.Context, s state, chips []statusChip) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Height(statusBarHeight).Padding(8, 12).Gap(10).AlignItems(ui.Center).
-		Radius(14).Background(t.Surface).Border(1, t.Border).
-		Shadow(0, 1, 2, 0, shadowColor(t)).
+func (a *app) statusBar(s state, chips []statusChip) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	ui.Row().Style(style.Width(style.Fill), style.Height(statusBarHeight), style.Padding(8, 12), style.Gap(10), style.Align(style.Center), style.Radius(14), style.Background(style.Palette.
+		Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)})).
 		Children(func() {
 			if s.install != nil {
-				a.launchControls(c, s)
+				a.launchControls(s)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			for _, item := range chips {
-				label := chip(c, item.text, item.tone, item.detail)
+				label := chip(item.text, item.tone, item.detail)
 				if item.action != nil {
 					// A pointer over it is what says the count can be clicked: a
 					// chip looks like a label otherwise.
-					label.OnClick(item.action).Cursor(ui.CursorPointer)
+					label.OnClick(item.action).Style(style.Cursor(style.CursorPointer))
 				}
 			}
 		})

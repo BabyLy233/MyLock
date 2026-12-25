@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/game"
 	"github.com/BabyLy233/mylock/internal/gb"
@@ -15,7 +13,7 @@ import (
 
 // updatableApp is a mods page of three mods: one with an update, one without,
 // and one that has an update but is switched off.
-func updatableApp(t *testing.T) (*app, ui.Tester) {
+func updatableApp(t *testing.T) (*app, *testUI) {
 	t.Helper()
 	a, install, profile, _ := profileApp(t)
 	for _, id := range []string{"1", "2", "3"} {
@@ -88,6 +86,7 @@ func TestUpdatableFilterStacksWithTheOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.modsQuery = "cyber"
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("Yamato Cyber") || tt.HasText("Third Skin") || tt.HasText("Quiet Mod") {
 		t.Fatalf("the search did not narrow the update filter: %q", tt.Texts())
@@ -108,6 +107,7 @@ func TestUpdatableFilterStacksWithTheOthers(t *testing.T) {
 	// Updates there are, but the search hides all of them: the page says the
 	// search is why, not that nothing needs updating.
 	a.modsQuery = "nothing matches this"
+	a.invalidate()
 	tt.Frame()
 	if !tt.HasText("没有符合条件的模组") {
 		t.Errorf("a search that hides known updates is reported as no updates: %q", tt.Texts())

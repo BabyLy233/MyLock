@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/addons"
@@ -232,79 +233,78 @@ func readMods(profile addons.Profile) ([]addons.Mod, string) {
 // filesDialog is the list of a mod's files, with a box for each of the ones the
 // game is to load. It is how a mod that ships several files is trimmed down
 // without turning the whole mod off.
-func (a *app) filesDialog(c *ui.Context) {
+func (a *app) filesDialog() {
 	state := a.filesState()
 	if state.ask == "" {
 		return
 	}
-	t := c.Theme()
+
 	id := state.ask
 	name := a.modInfo(id).Name
 	if name == "" {
 		name = id
 	}
 
-	open := true
-	ui.Modal(c, &open, func() {
-		dialogPanel(c, 480, func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconFiles()).Size(17, 17).TextColor(t.Accent)
-				ui.Text(c, "管理文件").FontSize(18).Bold()
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			a.closeFiles()
+		}
+	})
+	ui.Dialog(open, func(panel ui.Element) {
+		panel.Style(s.Width(480), s.Padding(20), s.Gap(12), s.Radius(16))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconFiles()).Style(s.Width(17), s.Height(17), s.TextColor(s.Palette.Accent))
+			ui.Text("管理文件").Style(s.FontSize(18), s.FontWeight(s.Bold))
+		})
+		ui.Text(name+"（#"+id+"）").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+
+		if state.busy {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在读取文件…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			})
-			ui.Text(c, name+"（#"+id+"）").FontSize(12).TextColor(t.TextMuted)
-
-			if state.busy {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, "正在读取文件…").FontSize(12).TextColor(t.TextMuted)
-				})
-			} else {
-				ui.Text(c, "勾选的文件会被游戏加载；未勾选的文件保留在配置档里，随时可以再勾上。").
-					FontSize(12).TextColor(t.TextMuted)
-				// A mod can ship up to a shard's worth of files, so the list
-				// scrolls rather than growing the dialog past the window.
-				height := float32(len(state.files)*32 + 8)
-				if height > 340 {
-					height = 340
-				}
-				ui.Scroll(c).WidthPercent(100).Height(height).Children(func() {
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						for _, file := range state.files {
-							file := file
-							picked := state.picked[file.Name]
-							ui.Row(c).FillWidth().Padding(8, 10).Radius(8).
-								Background(t.Background).Children(func() {
-								ui.Checkbox(c, &picked, file.Name).
-									Disabled(state.applying).
-									OnChange(func() { a.pickFile(file.Name, picked) })
-							})
-						}
-					})
-				})
+		} else {
+			ui.Text("勾选的文件会被游戏加载；未勾选的文件保留在配置档里，随时可以再勾上。").
+				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			height := float32(len(state.files)*32 + 8)
+			if height > 340 {
+				height = 340
 			}
-
-			if state.err != "" {
-				ui.Text(c, state.err).FontSize(12).TextColor(t.Danger)
-			}
-			if state.applying {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, "正在应用…").FontSize(12).TextColor(t.TextMuted)
+			ui.ScrollView().Style(s.Width(s.Percent(100)), s.Height(height)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					for _, file := range state.files {
+						file := file
+						picked := ui.NewSignal(state.picked[file.Name])
+						ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(8), s.Background(s.Palette.
+							Background)).Children(func() {
+							ui.Checkbox(picked, file.Name).
+								Disabled(state.applying).
+								OnChange(func() { a.pickFile(file.Name, picked.Peek()) })
+						})
+					}
 				})
-			}
-
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				ui.Button(c, "取消").
-					Disabled(state.applying).
-					OnClick(a.closeFiles)
-				ui.PrimaryButton(c, "应用").
-					Label("应用文件选择").
-					Disabled(state.busy || state.applying || len(state.files) == 0).
-					OnClick(a.applyFiles)
 			})
+		}
+
+		if state.err != "" {
+			ui.Text(state.err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+		}
+		if state.applying {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在应用…").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			})
+		}
+
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("取消").
+				Disabled(state.applying).
+				OnClick(a.closeFiles)
+			ui.PrimaryButton("应用").
+				Label("应用文件选择").
+				Disabled(state.busy || state.applying || len(state.files) == 0).
+				OnClick(a.applyFiles)
 		})
 	})
-	if !open {
-		a.closeFiles()
-	}
 }

@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/gb"
 )
@@ -13,7 +11,7 @@ import (
 // updateFilesApp is a mods page with one installed mod of several files, and
 // the update dialog open for it. The snapshot is what the check would have
 // brought: the page's date and the files it offers.
-func updateFilesApp(t *testing.T, info config.ModInfo, snapshot gb.UpdateSnapshot) (*app, ui.Tester) {
+func updateFilesApp(t *testing.T, info config.ModInfo, snapshot gb.UpdateSnapshot) (*app, *testUI) {
 	t.Helper()
 	a := newApp()
 	install, profile := fakeGame(t)
@@ -26,12 +24,12 @@ func updateFilesApp(t *testing.T, info config.ModInfo, snapshot gb.UpdateSnapsho
 	a.library = map[string]config.ModInfo{"42": info}
 	a.updates = map[string]gb.UpdateSnapshot{"42": snapshot}
 	a.openUpdateFiles("42", offeredFiles(snapshot.Files), info)
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	tt.Frame()
 	if !tt.HasText("选择更新文件") {
 		t.Fatalf("the update dialog did not open: %q", tt.Texts())
 	}
-	return a, *tt
+	return a, tt
 }
 
 // When the author replaced the file the mod was installed from, the dialog

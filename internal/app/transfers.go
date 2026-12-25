@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/BabyLy233/mylock/internal/download"
@@ -150,6 +152,8 @@ type transferManager struct {
 	// win is the window showing the transfers, nil when it is closed. Only the
 	// main thread opens or closes it; changed and window read it under mu.
 	win *mygo.Window
+	rev ui.Signal[uint64]
+	ctx atomic.Pointer[ui.Context]
 }
 
 func newTransferManager(a *app) *transferManager {
@@ -190,6 +194,8 @@ func (m *transferManager) start(kind transferKind, label, mod string, files []gb
 func (m *transferManager) changed() {
 	m.a.invalidate()
 }
+
+func (m *transferManager) bump() { m.rev.Set(m.rev.Peek() + 1) }
 
 // window is the window the transfers are shown in, nil when there is none.
 func (m *transferManager) window() *mygo.Window {
@@ -706,34 +712,41 @@ func (a *app) closeTransfers() {
 
 // transfersWindow is the content of the window that shows every file of every
 // transfer, with the controls that stop or pause them.
-func (a *app) transfersWindow(c *ui.Context) {
-	a.paint(c)
-	t := c.Theme()
+func (a *app) transfersWindow() {
+	a.transfers.ctx.Store(ui.Current())
+	ui.DynamicOn(func() uint64 { return a.transfers.rev.Get() }, func(uint64) {
+		a.transfersWindowBody()
+	})
+}
+
+func (a *app) transfersWindowBody() {
+	a.paint()
+
 	views := a.transfers.snapshot()
 
-	ui.Column(c).Fill().Padding(24).Gap(14).Children(func() {
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "下载管理").FontSize(22).Bold()
-			ui.Spacer(c)
-			ui.Button(c, "清除已结束").
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(14)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Text("下载管理").Style(s.FontSize(22), s.FontWeight(s.Bold))
+			ui.Spacer()
+			ui.Button("清除已结束").
 				Label("清除已结束的下载").
 				Disabled(allActive(views)).
 				OnClick(a.transfers.clearFinished)
-			ui.Button(c, "关闭").OnClick(a.closeTransfers)
+			ui.Button("关闭").OnClick(a.closeTransfers)
 		})
-		ui.Text(c, "下载会继续在后台进行，关闭这个窗口不会停止它们。").
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text("下载会继续在后台进行，关闭这个窗口不会停止它们。").
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 
 		if len(views) == 0 {
-			emptyState(c, iconDownload, "没有下载任务。",
+			emptyState(iconDownload, "没有下载任务。",
 				"从商店安装或更新模组时，下载会出现在这里，并在后台继续。", nil)
 			return
 		}
 
-		ui.Scroll(c).FillWidth().Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(12).Children(func() {
+		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 				for _, view := range views {
-					a.transferCard(c, view)
+					a.transferCard(view)
 				}
 			})
 		})
@@ -771,8 +784,9 @@ func transferTone(view transferView) string {
 
 // transferCard is one transfer in the window: what it is, how far it has got,
 // the way to pause it or stop it, and each of its files.
-func (a *app) transferCard(c *ui.Context, view transferView) {
-	t := c.Theme()
+func (a *app) transferCard(view transferView) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	icon := iconDownload
 	switch view.Status {
 	case transferDone:
@@ -782,63 +796,62 @@ func (a *app) transferCard(c *ui.Context, view transferView) {
 	case transferPaused:
 		icon = iconPause
 	}
-	ui.Column(c).FillWidth().Padding(14).Gap(10).
-		Background(t.Surface).Border(1, t.Border).Radius(14).
-		Shadow(0, 1, 2, 0, shadowColor(t)).Children(func() {
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(30, 30).Radius(9).Background(accentSoft(t)).Center().
+	ui.Column().Style(s.Width(s.Fill), s.Padding(14), s.Gap(10), s.Background(s.Palette.
+		Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border), s.Radius(14), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)})).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(30), s.Height(30), s.Radius(9), s.Background(accentSoft(t)), s.Align(s.Center), s.Justify(s.Center)).
 				Children(func() {
-					ui.Icon(c, icon()).Size(15, 15).TextColor(t.Accent)
+					ui.Icon(icon()).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent))
 				})
-			ui.Text(c, view.Label).FontSize(14).Bold().Grow(1).MaxLines(1).Ellipsis("…")
-			chip(c, view.StatusText, transferTone(view), "")
+			ui.Text(view.Label).Style(s.FontSize(14), s.FontWeight(s.Bold), s.Grow(1), s.MaxLines(1), s.Ellipsis("…"))
+			chip(view.StatusText, transferTone(view), "")
 		})
 
 		// A bar of unknown length until the sizes are known, which some file
 		// servers do not say and an update does not until its page is read.
-		ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100).Height(6)
+		ui.ProgressBar(progressValue(view.Done, view.Total)).Style(s.Width(s.Percent(100)), s.Height(6))
 		if line := transferLine(view); line != "" {
-			ui.Text(c, line).FontSize(12).TextColor(t.TextMuted)
+			ui.Text(line).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		}
 
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
 			if view.CanPause {
 				if view.Status == transferPaused {
-					resume := ui.Button(c, "").
+					resume := ui.Button("").
 						Label("继续下载 " + view.Label).
 						OnClick(func() { a.transferAction(view.ID, (*transfer).Resume) })
-					resume.Children(func() { actionIcon(c, iconPlay, "继续") })
+					resume.Children(func() { actionIcon(iconPlay, "继续") })
 				} else {
-					pause := ui.Button(c, "").
+					pause := ui.Button("").
 						Label("暂停下载 " + view.Label).
 						OnClick(func() { a.transferAction(view.ID, (*transfer).Pause) })
-					pause.Children(func() { actionIcon(c, iconPause, "暂停") })
+					pause.Children(func() { actionIcon(iconPause, "暂停") })
 				}
 			}
 			if view.Active {
-				cancel := ui.Button(c, "").
+				cancel := ui.Button("").
 					Label("取消 " + view.Label).
 					OnClick(func() { a.transferAction(view.ID, (*transfer).Cancel) })
-				cancel.Children(func() { actionIcon(c, iconClose, "取消") })
+				cancel.Children(func() { actionIcon(iconClose, "取消") })
 			}
 		})
 
 		if view.Err != "" {
-			ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
-				Background(t.Danger.Mix(t.Surface, 0.9)).Radius(8).Children(func() {
-				ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
-				ui.Text(c, view.Err).FontSize(12).TextColor(t.Danger)
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Background(t.Danger.Mix(t.Surface, 0.9)), s.Radius(8)).Children(func() {
+				ui.Icon(iconAlert()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Danger))
+				ui.Text(view.Err).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 			})
 		}
 
 		for i, file := range view.Files {
 			file := file
-			ui.Row(c).FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center).
-				Background(t.Background).Radius(8).Children(func() {
-				ui.Icon(c, iconFiles()).Size(14, 14).TextColor(t.TextMuted)
-				ui.Text(c, file.Name).FontSize(12).Grow(1).MaxLines(1).Ellipsis("…")
-				ui.Text(c, fileLine(view, i, file)).FontSize(12).
-					TextColor(t.TextMuted).Shrink(0)
+			ui.Row().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.
+				Background), s.Radius(8)).Children(func() {
+				ui.Icon(iconFiles()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+				ui.Text(file.Name).Style(s.FontSize(12), s.Grow(1), s.MaxLines(1), s.Ellipsis("…"))
+				ui.Text(fileLine(view, i, file)).Style(s.FontSize(12), s.TextColor(s.Palette.
+					TextMuted), s.NoShrink(true))
 			})
 		}
 	})
@@ -951,11 +964,12 @@ func humanRate(bytes float64) string {
 // a finished or failed transfer is looked at after the fact, and an entry that
 // only appears while something runs is one the user cannot find when they need
 // it.
-func (a *app) transfersPanel(c *ui.Context) {
+func (a *app) transfersPanel() {
 	// A failure is kept in sight until it is cleared from the window: unlike a
 	// finished download it is something the user may have to act on.
+	c := ui.Current()
 	views := a.transfers.panelViews()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	// The sidebar is narrow, so only the first few are listed; the window has
 	// all of them.
 	const shown = 3
@@ -972,17 +986,17 @@ func (a *app) transfersPanel(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c).FillWidth().Shrink(0).Padding(0, 10, 10, 10).Label("下载").Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Padding(10).
-			Background(t.Background).Border(1, t.Border).Radius(14).
-			Shadow(0, 4, 14, 0, shadowColor(t)).Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(24, 24).Radius(7).Background(accentSoft(t)).Center().
+	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(0, 10, 10, 10)).Label("下载").Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(10), s.Background(s.Palette.
+			Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+			Border), s.Radius(14), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: shadowColor(t)})).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(24), s.Height(24), s.Radius(7), s.Background(accentSoft(t)), s.Align(s.Center), s.Justify(s.Center)).
 					Children(func() {
 						if running {
-							ui.Spinner(c)
+							ui.Spinner()
 						} else {
-							ui.Icon(c, iconDownload()).Size(13, 13).TextColor(t.Accent)
+							ui.Icon(iconDownload()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Accent))
 						}
 					})
 				title, action := "下载管理", "打开"
@@ -997,32 +1011,30 @@ func (a *app) transfersPanel(c *ui.Context) {
 						title = fmt.Sprintf("下载 · %d", len(views))
 					}
 				}
-				ui.Text(c, title).FontSize(12).Bold().Grow(1)
-				ui.Button(c, action).
+				ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1))
+				ui.Button(action).
 					Label("打开下载管理").
 					OnClick(a.openTransfers)
 			})
 			for _, view := range views[:min(len(views), shown)] {
 				view := view
-				ui.Column(c).FillWidth().Gap(3).Children(func() {
-					ui.Text(c, view.Label).FontSize(12).MaxLines(1).Ellipsis("…")
-					ui.Progress(c, progressValue(view.Done, view.Total)).WidthPercent(100).
-						Height(4)
+				ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+					ui.Text(view.Label).Style(s.FontSize(12), s.MaxLines(1), s.Ellipsis("…"))
+					ui.ProgressBar(progressValue(view.Done, view.Total)).Style(s.Width(s.Percent(100)), s.Height(4))
 					if line := transferLine(view); line != "" {
-						ui.Text(c, line).FontSize(11).
-							TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+						ui.Text(line).Style(s.FontSize(11), s.TextColor(s.Palette.
+							TextMuted), s.MaxLines(1), s.Ellipsis("…"))
 					}
 					switch view.Status {
 					case transferPaused:
-						ui.Text(c, "已暂停").FontSize(11).Bold().TextColor(t.Accent)
+						ui.Text("已暂停").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
 					case transferFailed:
-						ui.Text(c, "失败："+view.Err).FontSize(11).TextColor(t.Danger).
-							MaxLines(1).Ellipsis("…")
+						ui.Text("失败："+view.Err).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.MaxLines(1), s.Ellipsis("…"))
 					}
 				})
 			}
 			if extra > 0 {
-				ui.Text(c, fmt.Sprintf("还有 %d 个", extra)).FontSize(11).TextColor(t.TextMuted)
+				ui.Textf("还有 %d 个", extra).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 	})

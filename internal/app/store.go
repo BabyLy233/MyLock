@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -52,12 +53,7 @@ type store struct {
 	// the first time the page is shown rather than at startup: a user who never
 	// opens the store never asks the API for anything.
 	started bool
-	// grid keeps the grid's place across the rebuilds a reply causes. What is
-	// chosen is not kept in it: opening a mod is a click on its card, which is
-	// the gesture everywhere else in the app.
-	grid ui.GridState
-
-	mu sync.Mutex
+	mu      sync.Mutex
 	// seq counts the requests made, so that a reply can be told apart from the
 	// one the page is waiting for.
 	seq     int
@@ -208,7 +204,8 @@ type shown struct {
 
 // view is the store: a search box over the catalogue, the catalogue itself, and
 // what the user has opened out of it.
-func (s *store) view(c *ui.Context) {
+func (s *store) view() {
+	c := ui.Current()
 	if !s.started {
 		s.started = true
 		s.load()
@@ -217,101 +214,99 @@ func (s *store) view(c *ui.Context) {
 		s.loadCategories()
 	}
 	state := s.shown()
-	t := c.Theme()
-	s.conflictDialog(c)
+	t := ui.Untrack(c.Theme)
+	s.conflictDialog()
 
-	ui.Column(c).Fill().Padding(24, 24, 18, 24).Gap(14).Justify(ui.Start).Children(func() {
-		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "模组商店").FontSize(24).Bold()
-				ui.Text(c, "浏览 GameBanana 上 Deadlock 的模组、音效与制作中作品。").
-					FontSize(12).TextColor(t.TextMuted)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24, 24, 18, 24), style.Gap(14), style.Justify(style.Start)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Column().Style(style.Gap(2)).Children(func() {
+				ui.Text("模组商店").Style(style.FontSize(24), style.FontWeight(style.Bold))
+				ui.Text("浏览 GameBanana 上 Deadlock 的模组、音效与制作中作品。").
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
-			ui.Spacer(c)
-			ui.TextInput(c, &s.query).
-				Width(300).
+			ui.Spacer()
+			ui.TextInput(bindValue(s.app, &s.query, true)).
 				Placeholder("搜索模组，或粘贴分享链接…").
-				OnSubmit(s.applySearch)
-			search := ui.Button(c, "").Label("搜索").OnClick(s.applySearch)
-			search.Children(func() { actionIcon(c, iconSearch, "搜索") })
+				OnSubmit(s.applySearch).Style(style.Width(300))
+
+			search := ui.Button("").Label("搜索").OnClick(s.applySearch)
+			search.Children(func() { actionIcon(iconSearch, "搜索") })
 		})
 
 		// The filters live in one panel so the listing keeps a single calm
 		// band above it rather than a scatter of controls on the page.
-		ui.Column(c).FillWidth().Padding(12).Gap(10).
-			Background(t.Surface).Border(1, t.Border).Radius(14).
-			Shadow(0, 1, 2, 0, shadowColor(t)).Children(func() {
-			ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Wrap().Children(func() {
-				kind := s.kind
-				ui.Tabs(c, &kind, kindLabels...).OnChange(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(10), style.Background(style.Palette.
+			Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+			Border), style.Radius(14), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)})).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				kind := ui.NewSignal(s.kind)
+				ui.Tabs(kind, kindLabels...).OnChange(func() {
 					// The three kinds have category trees of their own, so what
 					// was chosen for one means nothing for another.
-					s.kind = kind
+					s.kind = kind.Peek()
 					s.category, s.hero = "", ""
 					s.pendingHeroSearch = false
 					s.resetCategories()
 					s.loadCategories()
 					s.search()
 				})
-				order := s.order
-				ui.Tabs(c, &order, orderLabels...).OnChange(func() {
-					s.order = order
+				order := ui.NewSignal(s.order)
+				ui.Tabs(order, orderLabels...).OnChange(func() {
+					s.order = order.Peek()
 					s.search()
 				})
 			})
-			s.filterRow(c, state)
+			s.filterRow(state)
 		})
 
 		if state.opened {
-			s.detail(c, state)
+			s.detail(state)
 			return
 		}
-		s.list(c, state)
+		s.list(state)
 	})
 }
 
 // filterRow is what narrows the listing: the category tree, the sections under
 // the chosen category, and the adult filter.
-func (s *store) filterRow(c *ui.Context, state shown) {
-	t := c.Theme()
-	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		ui.Row(c).FillWidth().Gap(16).AlignItems(ui.End).Wrap().Children(func() {
-			s.categorySelect(c, state)
-			s.subcategorySelect(c, state)
-			ui.Column(c).Gap(4).Children(func() {
-				hide := state.hideNSFW
-				ui.Checkbox(c, &hide, "隐藏 NSFW").OnChange(func() {
-					s.setHideNSFW(hide)
+func (s *store) filterRow(state shown) {
+	ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(16), style.Align(style.End), style.Wrap(true)).Children(func() {
+			s.categorySelect(state)
+			s.subcategorySelect(state)
+			ui.Column().Style(style.Gap(4)).Children(func() {
+				hide := ui.NewSignal(state.hideNSFW)
+				ui.Checkbox(hide, "隐藏 NSFW").OnChange(func() {
+					s.setHideNSFW(hide.Peek())
 				})
 			})
 			if state.hiddenNSFW > 0 {
-				ui.Text(c, fmt.Sprintf("本页隐藏了 %d 个", state.hiddenNSFW)).
-					FontSize(12).TextColor(t.TextMuted)
+				ui.Textf("本页隐藏了 %d 个", state.hiddenNSFW).
+					Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
 		})
 		// A tree that could not be read leaves the listing usable and says so
 		// here, rather than taking the whole page down with it.
 		if state.categoriesErr != "" {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "读不到分类："+state.categoriesErr).
-					FontSize(12).TextColor(t.Danger)
-				ui.Button(c, "重试").OnClick(s.loadCategories)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text("读不到分类："+state.categoriesErr).
+					Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+				ui.Button("重试").OnClick(s.loadCategories)
 			})
 		}
 		if state.subcategoriesErr != "" {
-			ui.Text(c, "读不到子分类："+state.subcategoriesErr).
-				FontSize(12).TextColor(t.Danger)
+			ui.Text("读不到子分类："+state.subcategoriesErr).
+				Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 		}
 	})
 }
 
 // categorySelect offers the roots of the chosen kind. It is left out until they
 // have been read, which is a moment after the store opens.
-func (s *store) categorySelect(c *ui.Context, state shown) {
-	t := c.Theme()
+func (s *store) categorySelect(state shown) {
 	switch {
 	case state.categoriesBusy && len(state.categories) == 0:
-		ui.Text(c, "正在读取分类…").FontSize(12).TextColor(t.TextMuted)
+		ui.Text("正在读取分类…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		return
 	case len(state.categories) == 0:
 		return
@@ -323,29 +318,31 @@ func (s *store) categorySelect(c *ui.Context, state shown) {
 		options = append(options, category.Name)
 	}
 
-	ui.Text(c, "分类").FontSize(12).TextColor(t.TextMuted)
+	ui.Text("分类").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	chosen := state.category
 	if chosen == "" {
 		chosen = allCategories
 	}
-	ui.Select(c, &chosen, options).Label("分类").OnChange(func() {
-		if chosen == allCategories {
-			chosen = ""
+	chosenSig := ui.NewSignal(chosen)
+	ui.Select(chosenSig, options).Label("分类").OnChange(func() {
+		value := chosenSig.Peek()
+		if value == allCategories {
+			value = ""
 		}
-		s.chooseCategory(chosen)
+		s.chooseCategory(value)
 	})
 }
 
 // subcategorySelect offers the sections under the chosen root. Under Skins
 // these are the heroes; under HUD or Model Replacement they are the parts of
 // the game the mod changes. It is only there when the root has sections.
-func (s *store) subcategorySelect(c *ui.Context, state shown) {
+func (s *store) subcategorySelect(state shown) {
 	if state.category == "" {
 		return
 	}
-	t := c.Theme()
+
 	if state.subcategoriesBusy && len(state.subcategories) == 0 {
-		ui.Text(c, "正在读取子分类…").FontSize(12).TextColor(t.TextMuted)
+		ui.Text("正在读取子分类…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		return
 	}
 	if len(state.subcategories) == 0 {
@@ -358,16 +355,18 @@ func (s *store) subcategorySelect(c *ui.Context, state shown) {
 		options = append(options, subcategory.Name)
 	}
 
-	ui.Text(c, "子分类").FontSize(12).TextColor(t.TextMuted)
+	ui.Text("子分类").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 	chosen := state.hero
 	if chosen == "" {
 		chosen = allSubcategories
 	}
-	ui.Select(c, &chosen, options).Label("子分类").OnChange(func() {
-		if chosen == allSubcategories {
-			chosen = ""
+	chosenSig := ui.NewSignal(chosen)
+	ui.Select(chosenSig, options).Label("子分类").OnChange(func() {
+		value := chosenSig.Peek()
+		if value == allSubcategories {
+			value = ""
 		}
-		s.chooseHero(chosen)
+		s.chooseHero(value)
 	})
 }
 
@@ -708,30 +707,32 @@ func matchesFilter(submission gb.Submission, filter pageFilter) bool {
 }
 
 // list shows the catalogue, or why it could not be read.
-func (s *store) list(c *ui.Context, state shown) {
-	t := c.Theme()
+func (s *store) list(state shown) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	switch {
 	case state.loading && len(state.items) == 0:
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c)
-				ui.Text(c, "正在读取商店…").FontSize(12).TextColor(t.TextMuted)
+		ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Spinner()
+				ui.Text("正在读取商店…").Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			})
-			ui.Row(c).FillWidth().Gap(12).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 				for range 4 {
-					ui.Column(c).Grow(1).Height(float32(cardPicture.H)+70).
-						Background(t.Surface).Border(1, t.Border).Radius(14)
+					ui.Column().Style(style.Grow(1), style.Height(float32(cardPicture.H)+70), style.Background(style.Palette.
+						Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+						Border), style.Radius(14))
 				}
 			})
 		})
 		return
 	case state.err != "" && len(state.items) == 0:
-		emptyState(c, iconAlert, "读不到模组商店", state.err, func() {
-			ui.Button(c, "重试").OnClick(s.load)
+		emptyState(iconAlert, "读不到模组商店", state.err, func() {
+			ui.Button("重试").OnClick(s.load)
 		})
 		return
 	case len(state.items) == 0:
-		emptyState(c, iconStore, "没有找到模组。",
+		emptyState(iconStore, "没有找到模组。",
 			"换个分类、搜索词，或者之后再试试。", nil)
 		return
 	}
@@ -739,20 +740,19 @@ func (s *store) list(c *ui.Context, state shown) {
 	// A failure beside a listing that is still up is worth showing: what is
 	// below is the listing from before.
 	if state.err != "" {
-		ui.Row(c).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).
-			Background(t.Danger.Mix(t.Surface, 0.9)).Radius(10).Children(func() {
-			ui.Icon(c, iconAlert()).Size(14, 14).TextColor(t.Danger)
-			ui.Text(c, state.err).FontSize(12).TextColor(t.Danger)
-			ui.Spacer(c)
-			ui.Button(c, "重试").OnClick(s.load)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Background(t.Danger.Mix(t.Surface, 0.9)), style.Radius(10)).Children(func() {
+			ui.Icon(iconAlert()).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.Danger))
+			ui.Text(state.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
+			ui.Spacer()
+			ui.Button("重试").OnClick(s.load)
 		})
 	}
 
-	ui.GridView(c, &s.grid, len(state.items), storeCellWidth, storeCellHeight, func(i int) {
-		s.card(c, state.items[i], i)
-	}).Grow(1)
+	ui.GridView(state.items, func(mod gb.Submission) string { return mod.Slug() },
+		func(mod gb.Submission, _ ui.ListRow) { s.card(mod) }).
+		CellSize(storeCellWidth, storeCellHeight).Style(style.Grow(1))
 
-	s.pager(c, state)
+	s.pager(state)
 }
 
 // cardPicture is the room a card's picture is shown in, which is also what it
@@ -770,58 +770,55 @@ const (
 
 // card is one mod in the grid: its picture, its name, and enough about it to
 // tell it from the ones beside it. Clicking it opens it.
-func (s *store) card(c *ui.Context, mod gb.Submission, item int) {
-	t := c.Theme()
-	card := ui.Column(c).Fill().Clip().OnClick(func() { s.open(item) }).
-		Background(t.Surface).Border(1, t.Border).Radius(14)
-	hovered := card.Hovered()
-	if hovered {
-		card.Background(t.SurfaceHover).Border(1, t.Accent.Mix(t.Surface, 0.55)).
-			Shadow(0, 10, 24, 0, shadowColor(t))
-	} else {
-		card.Shadow(0, 1, 2, 0, shadowColor(t))
-	}
-	card.Transition(cardTransition)
-	if hovered {
-		card.AnimatePose(ui.Pose{Y: -2}, ui.Snappy)
-	} else {
-		card.AnimatePose(ui.Pose{}, ui.Snappy)
-	}
-	card.Children(func() {
-		ui.Row(c).WidthPercent(100).Height(float32(cardPicture.H)).
-			Background(t.Background).Clip().Justify(ui.Center).AlignItems(ui.Center).
+func (s *store) card(mod gb.Submission) {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
+	ui.Column().Style(
+		style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip),
+		style.Background(style.Palette.Surface), style.BorderWidth(1),
+		style.BorderColor(style.Palette.Border), style.Radius(14),
+		style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: shadowColor(t)}),
+		style.Hover(
+			style.Background(style.Palette.SurfaceHover),
+			style.BorderColor(t.Accent.Mix(t.Surface, 0.55)),
+			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 24, Spread: 0, Color: shadowColor(t)}),
+			style.Y(-2),
+		),
+		cardTransition,
+	).OnClick(func() { s.openMod(mod) }).Children(func() {
+		ui.Row().Style(style.Width(style.Percent(100)), style.Height(float32(cardPicture.H)), style.Background(style.Palette.
+			Background), style.Overflow(style.Clip), style.Justify(style.Center), style.Align(style.Center)).
 			Children(func() {
 				// A picture that has not arrived yet is a quiet placeholder
 				// tile: the card is drawn without it, and the window is redrawn
 				// when it comes.
 				if bitmap := s.app.thumbnails.get(s.app.cardPicture(mod.ThumbLarge, mod.Thumb, cardPicture), cardPicture, s.app.invalidate); bitmap != nil {
-					ui.Image(c, bitmap).Fit(ui.Cover).Fill().
-						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y)
+					ui.Image(bitmap).Fit(ui.Cover).
+						ObjectPosition(cardObjectPosition.X, cardObjectPosition.Y).Style(style.Width(style.Fill), style.Height(style.Fill))
+
 				} else if mod.Thumb == "" {
-					ui.Icon(c, iconStore()).Size(24, 24).TextColor(t.Border)
+					ui.Icon(iconStore()).Style(style.Width(24), style.Height(24), style.TextColor(style.Palette.Border))
 				}
 				if mod.NSFW {
-					ui.Box(c).Absolute().Top(8).Right(8).Children(func() {
-						chip(c, "NSFW", toneDanger, "成人内容标记")
+					ui.Box().Style(style.Position(style.Absolute), style.Top(8), style.Right(8)).Children(func() {
+						chip("NSFW", toneDanger, "成人内容标记")
 					})
 				}
 			})
-		ui.Column(c).FillWidth().Grow(1).Padding(10).Gap(3).Children(func() {
-			ui.Text(c, mod.Name).Bold().FontSize(14).MaxLines(1).Ellipsis("…")
-			ui.Text(c, summaryMeta(mod)).FontSize(11).TextColor(t.TextMuted).
-				MaxLines(1).Ellipsis("…")
-			ui.Spacer(c)
-			ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.Padding(10), style.Gap(3)).Children(func() {
+			ui.Text(mod.Name).Style(style.FontWeight(style.Bold), style.FontSize(14), style.MaxLines(1), style.Ellipsis("…"))
+			ui.Text(summaryMeta(mod)).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1), style.Ellipsis("…"))
+			ui.Spacer()
+			ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 				if mod.Likes > 0 {
-					chip(c, fmt.Sprintf("赞 %d", mod.Likes), toneMuted, "")
+					chip(fmt.Sprintf("赞 %d", mod.Likes), toneMuted, "")
 				}
 				if mod.Category != "" {
 					category := mod.Category
 					if mod.Subcategory != "" {
 						category += " / " + mod.Subcategory
 					}
-					ui.Text(c, category).FontSize(11).TextColor(t.TextMuted).
-						MaxLines(1).Ellipsis("…")
+					ui.Text(category).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.MaxLines(1), style.Ellipsis("…"))
 				}
 			})
 		})
@@ -838,31 +835,29 @@ func summaryMeta(mod gb.Submission) string {
 
 // pager moves through the listing. The API's own count is shown rather than
 // paged by: it counts what the filters matched, not what it will hand over.
-func (s *store) pager(c *ui.Context, state shown) {
-	t := c.Theme()
-	ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Justify(ui.Center).
-		Padding(0, 0, 4, 0).Children(func() {
-		prev := ui.Button(c, "").
+func (s *store) pager(state shown) {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(10), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, 0, 4, 0)).Children(func() {
+		prev := ui.Button("").
 			Label("上一页").
 			Disabled(s.page <= 1 || state.loading).
 			OnClick(func() { s.goTo(s.page - 1) })
 		prev.Children(func() {
-			ui.Icon(c, iconBack()).Size(14, 14).TextColor(t.TextMuted)
-			ui.Text(c, "上一页").SingleLine()
+			ui.Icon(iconBack()).Style(style.Width(14), style.Height(14), style.TextColor(style.Palette.TextMuted))
+			ui.Text("上一页").Style(style.SingleLine(true))
 		})
-		chip(c, fmt.Sprintf("第 %d 页", s.page), toneMuted, "")
-		next := ui.Button(c, "").
+		chip(fmt.Sprintf("第 %d 页", s.page), toneMuted, "")
+		next := ui.Button("").
 			Label("下一页").
 			Disabled(!state.more || state.loading).
 			OnClick(func() { s.goTo(s.page + 1) })
 		next.Children(func() {
-			ui.Text(c, "下一页").SingleLine()
+			ui.Text("下一页").Style(style.SingleLine(true))
 		})
 		if state.total > 0 {
-			ui.Text(c, fmt.Sprintf("共约 %d 个", state.total)).FontSize(12).TextColor(t.TextMuted)
+			ui.Textf("共约 %d 个", state.total).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 		}
 		if state.loading {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
 	})
 }
@@ -947,12 +942,18 @@ func (s *store) load() {
 
 // open shows a mod's own page: what its author wrote about it, its pictures, and
 // what can be downloaded for it.
-func (s *store) open(item int) {
+func (s *store) openMod(mod gb.Submission) {
 	mods := s.shown().items
-	if item < 0 || item >= len(mods) {
+	item := -1
+	for i, candidate := range mods {
+		if candidate.Kind == mod.Kind && candidate.ID == mod.ID {
+			item = i
+			break
+		}
+	}
+	if item < 0 {
 		return
 	}
-	mod := mods[item]
 
 	// What the mod was installed from, if it was installed from here: opening a
 	// mod that is already installed shows the same files it has.

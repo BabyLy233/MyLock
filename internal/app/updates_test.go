@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/BabyLy233/mylock/internal/addons"
 	"github.com/BabyLy233/mylock/internal/config"
 	"github.com/BabyLy233/mylock/internal/gb"
@@ -268,7 +266,7 @@ func TestUpdatingAModOfSeveralFilesAsksWhichOnes(t *testing.T) {
 		return http.StatusNotFound, ""
 	})
 
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	if err := tt.Click("更新 42"); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +336,7 @@ func TestCheckingUpdatesMarksANewVersion(t *testing.T) {
 	})
 	a.catalogue.LegacyBase = srv.URL + "/"
 
-	tt := ui.NewTester(a.view, 1280, 800)
+	tt := newTestUI(a, 1280, 800)
 	chooseMenu(t, tt, "更多模组操作", "检查更新")
 	waitFor(t, "the update check to finish", func() bool {
 		state := a.updateState()

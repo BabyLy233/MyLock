@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,53 +35,56 @@ func (h updaterHooks) canUpdate() bool { return h.Ready }
 // appUpdateSection is the settings page's "应用更新": whether the build can
 // update itself, the preferences the update window keeps, when it last
 // checked, and a way to ask now.
-func (a *app) appUpdateSection(c *ui.Context) {
-	t := c.Theme()
+func (a *app) appUpdateSection() {
+	c := ui.Current()
+	t := ui.Untrack(c.Theme)
 	h := a.appUpdates
-	panel(c, t).FillWidth().Padding(16).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconRefresh()).Size(15, 15).TextColor(t.TextMuted)
-			ui.Text(c, "应用更新").FontSize(15).Bold()
+	panel(t).Style(s.Width(s.Fill), s.Padding(16), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconRefresh()).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.TextMuted))
+			ui.Text("应用更新").Style(s.FontSize(15), s.FontWeight(s.Bold))
 		})
 		if !h.canUpdate() {
-			ui.Text(c, "这个版本不能自行更新。").FontSize(12).TextColor(t.TextMuted)
-			ui.Text(c, updateUnavailableReason()).FontSize(12).TextColor(t.TextMuted)
+			ui.Text("这个版本不能自行更新。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Text(updateUnavailableReason()).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		if h.AutomaticChecks != nil {
-			checks := h.AutomaticChecks()
-			ui.Checkbox(c, &checks, "自动检查更新").OnChange(func() {
+			checks := ui.NewSignal(h.AutomaticChecks())
+			ui.Checkbox(checks, "自动检查更新").OnChange(func() {
 				if h.SetAutomaticChecks != nil {
-					h.SetAutomaticChecks(checks)
+					h.SetAutomaticChecks(checks.Peek())
+					a.invalidate()
 				}
 			})
 		}
 		if h.AutomaticDownloads != nil {
-			downloads := h.AutomaticDownloads()
-			ui.Checkbox(c, &downloads, "自动下载更新").OnChange(func() {
+			downloads := ui.NewSignal(h.AutomaticDownloads())
+			ui.Checkbox(downloads, "自动下载更新").OnChange(func() {
 				if h.SetAutomaticDownloads != nil {
-					h.SetAutomaticDownloads(downloads)
+					h.SetAutomaticDownloads(downloads.Peek())
+					a.invalidate()
 				}
 			})
 		}
 		if h.LastCheck != nil {
 			if last := h.LastCheck(); last.IsZero() {
-				ui.Text(c, "还没有检查过更新。").FontSize(12).TextColor(t.TextMuted)
+				ui.Text("还没有检查过更新。").Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			} else {
-				ui.Text(c, "上次检查："+last.Local().Format("2006-01-02 15:04")).
-					FontSize(12).TextColor(t.TextMuted)
+				ui.Text("上次检查："+last.Local().Format("2006-01-02 15:04")).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 		}
-		ui.Row(c).Children(func() {
-			check := ui.Button(c, "").OnClick(func() {
+		ui.Row().Children(func() {
+			check := ui.Button("").OnClick(func() {
 				if h.Check != nil {
 					h.Check()
 				}
 			})
-			check.Children(func() { actionIcon(c, iconRefresh, "检查更新") })
+			check.Children(func() { actionIcon(iconRefresh, "检查更新") })
 		})
-		ui.Text(c, "更新包带签名，下载后会先校验再替换，重启应用后生效。").
-			FontSize(12).TextColor(t.TextMuted)
+		ui.Text("更新包带签名，下载后会先校验再替换，重启应用后生效。").
+			Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 }
 
